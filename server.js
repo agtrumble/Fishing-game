@@ -10,5 +10,5 @@ const server = createFishingServer({
 });
 
 server.listen(PORT, () => {
-  console.log(`How to Fish: Sunny Beach server running at http://localhost:${PORT}`);
+  console.log(`Simple Fishing server running at http://localhost:${PORT}`);
 });

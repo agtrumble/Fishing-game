@@ -78,7 +78,6 @@
     if (isOnPier(x, z)) {
       return 1.68;
     }
-    // Ramp onto pier
     if (Math.abs(x) <= 2.65 && z > 10.2 && z <= 13.6) {
       const t = (13.6 - z) / (13.6 - 10.2);
       return sandY + (1.68 - sandY) * t;
@@ -90,6 +89,47 @@
     if (z < -34) return 'deep';
     if (z <= -12) return 'pier';
     return 'shore';
+  }
+
+  // Stylized Fish 3D Model for catch celebration
+  function createFishMesh() {
+    const group = new THREE.Group();
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.35, metalness: 0.1 });
+    const accentMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4 });
+    const eyeWhite = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const eyeBlack = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.34, 12, 10), bodyMat);
+    body.scale.set(0.52, 0.72, 1.55);
+    group.add(body);
+
+    const tail = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.45, 4), accentMat);
+    tail.rotation.x = Math.PI / 2;
+    tail.position.z = -0.62;
+    tail.scale.set(0.45, 1, 1);
+    group.add(tail);
+
+    const dorsal = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.32, 4), accentMat);
+    dorsal.position.set(0, 0.28, -0.05);
+    dorsal.rotation.x = -0.35;
+    dorsal.scale.set(0.4, 1, 1.2);
+    group.add(dorsal);
+
+    for (const sx of [-1, 1]) {
+      const ew = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 6), eyeWhite);
+      ew.position.set(sx * 0.14, 0.08, 0.32);
+      const eb = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 6), eyeBlack);
+      eb.position.set(sx * 0.17, 0.08, 0.35);
+      group.add(ew, eb);
+    }
+
+    return {
+      group,
+      setColors(bodyColor, accentColor) {
+        bodyMat.color.set(bodyColor);
+        accentMat.color.set(accentColor);
+      }
+    };
   }
 
   // How-to-Fish inspired chunky goofy low-poly fisherman character
@@ -108,11 +148,9 @@
     const matEye = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.3 });
     const matWhite = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 });
 
-    // Body container (for jump squash & lean)
     const body = new THREE.Group();
     rootGroup.add(body);
 
-    // Legs (pivoted at hip y = 0.78)
     const leftLegPivot = new THREE.Group();
     leftLegPivot.position.set(-0.22, 0.78, 0);
     const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.56, 0.28), matPants);
@@ -135,28 +173,24 @@
 
     body.add(leftLegPivot, rightLegPivot);
 
-    // Chunky Torso (How-to-Fish hoodie silhouette)
     const torso = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.88, 0.54), matShirt);
     torso.position.y = 1.22;
     torso.castShadow = true;
     torso.receiveShadow = true;
     body.add(torso);
 
-    // Backpack / tackle box on back
     const packMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.8 });
     const pack = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.56, 0.24), packMat);
     pack.position.set(0, 1.24, -0.36);
     pack.castShadow = true;
     body.add(pack);
 
-    // Head (slightly oversized goofy stylized proportions)
     const headGroup = new THREE.Group();
     headGroup.position.set(0, 1.98, 0);
     const head = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.62, 0.62), matSkin);
     head.castShadow = true;
     headGroup.add(head);
 
-    // Big goofy eyes
     const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 0.06), matWhite);
     eyeL.position.set(-0.15, 0.05, 0.31);
     const pupilL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 0.07), matEye);
@@ -167,11 +201,9 @@
     const pupilR = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 0.07), matEye);
     pupilR.position.set(0.14, 0.05, 0.32);
 
-    // Smile
     const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.07, 0.05), matEye);
     mouth.position.set(0, -0.15, 0.31);
 
-    // Bucket Hat
     const hatCrown = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.41, 0.28, 10), matHat);
     hatCrown.position.y = 0.42;
     hatCrown.castShadow = true;
@@ -182,7 +214,6 @@
     headGroup.add(eyeL, pupilL, eyeR, pupilR, mouth, hatCrown, hatBrim);
     body.add(headGroup);
 
-    // Left Arm
     const leftArmPivot = new THREE.Group();
     leftArmPivot.position.set(-0.56, 1.54, 0);
     const leftArm = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.66, 0.24), matShirt);
@@ -193,7 +224,6 @@
     leftArmPivot.add(leftArm, leftHand);
     body.add(leftArmPivot);
 
-    // Right Arm + Fishing Rod
     const rightArmPivot = new THREE.Group();
     rightArmPivot.position.set(0.56, 1.54, 0);
     const rightArm = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.66, 0.24), matShirt);
@@ -203,7 +233,6 @@
     rightHand.position.y = -0.62;
     rightArmPivot.add(rightArm, rightHand);
 
-    // Fishing Rod attached to right hand
     const rodGroup = new THREE.Group();
     rodGroup.position.set(0, -0.60, 0.08);
     rodGroup.rotation.x = Math.PI * 0.24;
@@ -259,19 +288,17 @@
   }
 
   function createBeachWorld(scene) {
-    // Sunny sky & horizon fog
     scene.background = new THREE.Color(0x7dd3fc);
-    scene.fog = new THREE.FogExp2(0x93c5fd, 0.0055);
+    scene.fog = new THREE.FogExp2(0x93c5fd, 0.0052);
 
-    // Warm sunlit lighting
-    const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0xfde68a, 0.85);
+    const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0xfde68a, 0.88);
     scene.add(hemiLight);
 
     const sunLight = new THREE.DirectionalLight(0xfffbeb, 1.25);
     sunLight.position.set(35, 55, 25);
     sunLight.castShadow = true;
-    sunLight.shadow.mapSize.width = 2048;
-    sunLight.shadow.mapSize.height = 2048;
+    sunLight.shadow.mapSize.width = 1024;
+    sunLight.shadow.mapSize.height = 1024;
     sunLight.shadow.camera.near = 5;
     sunLight.shadow.camera.far = 160;
     const d = 55;
@@ -281,7 +308,6 @@
     sunLight.shadow.camera.bottom = -d;
     scene.add(sunLight);
 
-    // Sun disc in sky
     const sunDisc = new THREE.Mesh(
       new THREE.SphereGeometry(5, 16, 16),
       new THREE.MeshBasicMaterial({ color: 0xfef08a })
@@ -289,8 +315,8 @@
     sunDisc.position.set(70, 75, -90);
     scene.add(sunDisc);
 
-    // Beach & Seabed Terrain Mesh
-    const terrainGeo = new THREE.PlaneGeometry(170, 140, 84, 70);
+    // Beach & Seabed Terrain
+    const terrainGeo = new THREE.PlaneGeometry(170, 140, 72, 60);
     terrainGeo.rotateX(-Math.PI / 2);
     const pos = terrainGeo.attributes.position;
     const colors = [];
@@ -301,7 +327,7 @@
 
     for (let i = 0; i < pos.count; i++) {
       const vx = pos.getX(i);
-      const vz = pos.getZ(i) - 10; // shift center slightly into ocean
+      const vz = pos.getZ(i) - 10;
       pos.setZ(i, vz);
       const vy = getSandHeight(vx, vz);
       pos.setY(i, vy);
@@ -324,14 +350,12 @@
     terrain.receiveShadow = true;
     scene.add(terrain);
 
-    // Animated Ocean Water Mesh
-    const oceanGeo = new THREE.PlaneGeometry(240, 140, 70, 48);
+    // Animated Ocean Water
+    const oceanGeo = new THREE.PlaneGeometry(240, 140, 56, 38);
     oceanGeo.rotateX(-Math.PI / 2);
     const oceanPos = oceanGeo.attributes.position;
-    const baseOceanY = new Float32Array(oceanPos.count);
     for (let i = 0; i < oceanPos.count; i++) {
       oceanPos.setZ(i, oceanPos.getZ(i) - 62);
-      baseOceanY[i] = 0;
     }
     const oceanMat = new THREE.MeshStandardMaterial({
       color: 0x06b6d4,
@@ -349,7 +373,7 @@
 
     // Shore foam strip
     const foamMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(170, 2.2, 32, 1),
+      new THREE.PlaneGeometry(170, 2.2, 24, 1),
       new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.65 })
     );
     foamMesh.rotation.x = -Math.PI / 2;
@@ -361,21 +385,18 @@
     const darkWoodMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 });
 
     const pierGroup = new THREE.Group();
-    // Main walkway
     const mainDeck = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.3, 36), woodMat);
     mainDeck.position.set(0, 1.53, -8);
     mainDeck.castShadow = true;
     mainDeck.receiveShadow = true;
     pierGroup.add(mainDeck);
 
-    // T-End platform
     const endDeck = new THREE.Mesh(new THREE.BoxGeometry(13.2, 0.3, 7.2), woodMat);
     endDeck.position.set(0, 1.53, -29.5);
     endDeck.castShadow = true;
     endDeck.receiveShadow = true;
     pierGroup.add(endDeck);
 
-    // Pier Ramp
     const ramp = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.25, 3.8), woodMat);
     ramp.position.set(0, 1.05, 11.7);
     ramp.rotation.x = 0.32;
@@ -383,7 +404,6 @@
     ramp.receiveShadow = true;
     pierGroup.add(ramp);
 
-    // Pilings & Lantern posts
     for (let z = 8; z >= -24; z -= 6.4) {
       for (const sx of [-2.3, 2.3]) {
         const post = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.25, 4.4, 8), darkWoodMat);
@@ -399,7 +419,6 @@
         post.castShadow = true;
         pierGroup.add(post);
       }
-      // Warm pier lanterns
       const lamp = new THREE.Mesh(
         new THREE.SphereGeometry(0.24, 8, 8),
         new THREE.MeshBasicMaterial({ color: 0xfef08a })
@@ -409,9 +428,7 @@
     }
     scene.add(pierGroup);
 
-    // ==============================================
-    // SELLING AREA STALL ("FRESH CATCH MARKET")
-    // ==============================================
+    // Selling Area & Rod Shop Stalls
     const sellPos = new THREE.Vector3(-13, getSandHeight(-13, 15.5), 15.5);
     const sellBooth = createStall({
       pos: sellPos,
@@ -424,9 +441,6 @@
     });
     scene.add(sellBooth.group);
 
-    // ==============================================
-    // ROD SHOP STALL ("TACKLE & RODS")
-    // ==============================================
     const shopPos = new THREE.Vector3(13, getSandHeight(13, 15.5), 15.5);
     const shopBooth = createStall({
       pos: shopPos,
@@ -439,7 +453,7 @@
     });
     scene.add(shopBooth.group);
 
-    // Swaying Palm Trees
+    // Palm Trees, Umbrellas, Lighthouse, Clouds
     const palms = [];
     const palmCoords = [
       [-26, 17], [-32, 24], [-19, 27], [-7, 25],
@@ -451,15 +465,12 @@
       scene.add(palm.group);
     }
 
-    // Beach Umbrellas
     createUmbrella(scene, -21, 14, 0xef4444);
     createUmbrella(scene, 22, 13.5, 0x3b82f6);
     createUmbrella(scene, 7, 18, 0xfbbf24);
-
-    // Coastal Lighthouse on left rock outcrop
     createLighthouse(scene, -40, 7.5);
+    createCampfire(scene, -6.5, 19.5);
 
-    // Drifting Clouds
     const clouds = [];
     for (let i = 0; i < 10; i++) {
       const c = createCloud();
@@ -468,10 +479,214 @@
       scene.add(c);
     }
 
+    // ==============================================
+    // FORTNITE-STYLE BOOSTED FISHING SPOTS (Water Ripples!)
+    // ==============================================
+    const SPOT_CANDIDATES = [
+      { x: -12, z: -3, zone: 'shore' },
+      { x: 14, z: -5, zone: 'shore' },
+      { x: -10, z: -18, zone: 'pier' },
+      { x: 11, z: -22, zone: 'pier' },
+      { x: -12, z: -39, zone: 'deep' },
+      { x: 10, z: -42, zone: 'deep' },
+      { x: 0, z: -45, zone: 'deep' },
+      { x: -24, z: -12, zone: 'pier' },
+      { x: 24, z: -15, zone: 'pier' }
+    ];
+
+    const boostSpots = [];
+    for (let i = 0; i < 4; i++) {
+      const spotGroup = new THREE.Group();
+      const rings = [];
+      for (let r = 0; r < 3; r++) {
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(0.9, 1.15, 24),
+          new THREE.MeshBasicMaterial({
+            color: r === 0 ? 0xfef08a : 0xe0f2fe,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.75
+          })
+        );
+        ring.rotation.x = -Math.PI / 2;
+        spotGroup.add(ring);
+        rings.push(ring);
+      }
+
+      // Circling fish shadows / fins inside ripple pool
+      const fins = [];
+      for (let f = 0; f < 3; f++) {
+        const fin = new THREE.Mesh(
+          new THREE.ConeGeometry(0.18, 0.45, 4),
+          new THREE.MeshBasicMaterial({ color: 0x0c4a6e })
+        );
+        fin.position.y = 0.06;
+        spotGroup.add(fin);
+        fins.push(fin);
+      }
+
+      // Subtle splash glow orb
+      const beacon = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.8, 2.4, 0.3, 16, 1, true),
+        new THREE.MeshBasicMaterial({
+          color: 0x7dd3fc,
+          transparent: true,
+          opacity: 0.16,
+          side: THREE.DoubleSide
+        })
+      );
+      beacon.position.y = 0.25;
+      spotGroup.add(beacon);
+
+      const cand = SPOT_CANDIDATES[i * 2];
+      spotGroup.position.set(cand.x, 0.14, cand.z);
+      scene.add(spotGroup);
+
+      boostSpots.push({
+        group: spotGroup,
+        rings,
+        fins,
+        x: cand.x,
+        z: cand.z,
+        timer: 45 + i * 12
+      });
+    }
+
+    function relocateSpot(spot) {
+      const pick = SPOT_CANDIDATES[Math.floor(Math.random() * SPOT_CANDIDATES.length)];
+      spot.x = pick.x + (Math.random() * 4 - 2);
+      spot.z = pick.z + (Math.random() * 4 - 2);
+      spot.group.position.set(spot.x, 0.14, spot.z);
+      spot.timer = 45 + Math.random() * 25;
+    }
+
+    // ==============================================
+    // WATER AIM RETICLE + BOBBER SPLASH RINGS
+    // ==============================================
+    const aimReticle = new THREE.Group();
+    const aimOuter = new THREE.Mesh(
+      new THREE.RingGeometry(0.65, 0.85, 24),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+    );
+    aimOuter.rotation.x = -Math.PI / 2;
+    const aimInner = new THREE.Mesh(
+      new THREE.CircleGeometry(0.24, 16),
+      new THREE.MeshBasicMaterial({ color: 0x4ade80, side: THREE.DoubleSide, transparent: true, opacity: 0.8 })
+    );
+    aimInner.rotation.x = -Math.PI / 2;
+    aimReticle.add(aimOuter, aimInner);
+    aimReticle.visible = false;
+    scene.add(aimReticle);
+
+    // ==============================================
+    // POOLED SAND FOOTPRINTS
+    // ==============================================
+    const footprintPool = [];
+    const MAX_FOOTPRINTS = 84;
+    let fpCursor = 0;
+    const fpGeo = new THREE.CircleGeometry(0.17, 8);
+    fpGeo.rotateX(-Math.PI / 2);
+    for (let i = 0; i < MAX_FOOTPRINTS; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xa67c37,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false
+      });
+      const mesh = new THREE.Mesh(fpGeo, mat);
+      mesh.scale.set(0.85, 1, 1.45);
+      mesh.visible = false;
+      scene.add(mesh);
+      footprintPool.push({ mesh, mat, age: 99 });
+    }
+
+    function addFootprint(x, z, rotY, isLeft) {
+      if (z < 6.8 || isOnPier(x, z)) return;
+      const slot = footprintPool[fpCursor];
+      fpCursor = (fpCursor + 1) % MAX_FOOTPRINTS;
+      const sideOffset = isLeft ? -0.20 : 0.20;
+      const fx = x + Math.cos(rotY) * sideOffset;
+      const fz = z - Math.sin(rotY) * sideOffset;
+      slot.mesh.position.set(fx, getSandHeight(fx, fz) + 0.035, fz);
+      slot.mesh.rotation.y = rotY;
+      slot.mesh.visible = true;
+      slot.age = 0;
+      slot.mat.opacity = 0.52;
+    }
+
+    // ==============================================
+    // GLOWING CATCH CELEBRATION AURA & SPARKLES
+    // ==============================================
+    const glowGroup = new THREE.Group();
+    const glowBeam = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.1, 1.4, 7.5, 16, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0xfacc15,
+        transparent: true,
+        opacity: 0.35,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      })
+    );
+    glowBeam.position.y = 3.75;
+    const glowHalo = new THREE.Mesh(
+      new THREE.RingGeometry(1.0, 1.55, 24),
+      new THREE.MeshBasicMaterial({
+        color: 0xfef08a,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.75,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      })
+    );
+    glowHalo.rotation.x = -Math.PI / 2;
+    glowHalo.position.y = 0.12;
+    glowGroup.add(glowBeam, glowHalo);
+
+    const sparkles = [];
+    for (let i = 0; i < 12; i++) {
+      const sp = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.14, 0),
+        new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.9 })
+      );
+      glowGroup.add(sp);
+      sparkles.push(sp);
+    }
+    glowGroup.visible = false;
+    scene.add(glowGroup);
+    let glowTimer = 0;
+
+    function triggerCatchGlow(x, y, z, colorHex) {
+      glowGroup.position.set(x, y, z);
+      glowBeam.material.color.set(colorHex || '#facc15');
+      glowHalo.material.color.set(colorHex || '#fef08a');
+      sparkles.forEach((s) => s.material.color.set(colorHex || '#fef08a'));
+      glowGroup.visible = true;
+      glowTimer = 2.8;
+    }
+
     return {
       sellPos,
       shopPos,
-      update(time) {
+      aimReticle,
+      aimInner,
+      addFootprint,
+      triggerCatchGlow,
+      getBoostAt(x, z) {
+        for (let i = 0; i < boostSpots.length; i++) {
+          const s = boostSpots[i];
+          if (Math.hypot(x - s.x, z - s.z) <= 3.5) {
+            return { spotIndex: i, luckMult: 2.1, speedMult: 1.45 };
+          }
+        }
+        return null;
+      },
+      consumeBoostSpot(idx) {
+        if (boostSpots[idx]) relocateSpot(boostSpots[idx]);
+      },
+      update(time, dt, playerPos) {
         // Animate ocean waves
         const arr = oceanGeo.attributes.position;
         for (let i = 0; i < arr.count; i++) {
@@ -482,24 +697,71 @@
         }
         arr.needsUpdate = true;
 
-        // Animate shore foam gently washing in and out
         foamMesh.position.z = 7.1 + Math.sin(time * 1.6) * 0.65;
         foamMesh.material.opacity = 0.45 + Math.sin(time * 1.6) * 0.2;
 
-        // Sway palm crowns
         for (let i = 0; i < palms.length; i++) {
           palms[i].crown.rotation.z = Math.sin(time * 1.2 + i) * 0.06;
           palms[i].crown.rotation.x = Math.cos(time * 0.9 + i) * 0.04;
         }
 
-        // Bob interaction rings
         sellBooth.ring.rotation.z = time * 0.7;
         shopBooth.ring.rotation.z = -time * 0.7;
 
-        // Drift clouds
         for (const c of clouds) {
           c.position.x += 0.015;
           if (c.position.x > 85) c.position.x = -85;
+        }
+
+        // Animate Fortnite-style water ripple spots
+        for (let i = 0; i < boostSpots.length; i++) {
+          const s = boostSpots[i];
+          s.timer -= dt;
+          if (s.timer <= 0) relocateSpot(s);
+
+          for (let r = 0; r < s.rings.length; r++) {
+            const phase = (time * 0.75 + r * 0.33 + i * 0.2) % 1;
+            const scale = 0.55 + phase * 2.4;
+            s.rings[r].scale.setScalar(scale);
+            s.rings[r].material.opacity = (1 - phase) * 0.78;
+          }
+          for (let f = 0; f < s.fins.length; f++) {
+            const ang = time * 2.3 + (f / 3) * Math.PI * 2;
+            const rad = 1.15 + Math.sin(time * 3 + f) * 0.25;
+            s.fins[f].position.x = Math.cos(ang) * rad;
+            s.fins[f].position.z = Math.sin(ang) * rad;
+            s.fins[f].rotation.y = -ang;
+          }
+        }
+
+        // Fade footprints
+        for (const fp of footprintPool) {
+          if (!fp.mesh.visible) continue;
+          fp.age += dt;
+          if (fp.age >= 9.0) {
+            fp.mesh.visible = false;
+          } else {
+            fp.mat.opacity = 0.52 * (1 - fp.age / 9.0);
+          }
+        }
+
+        // Animate Catch Glow Aura
+        if (glowTimer > 0) {
+          glowTimer -= dt;
+          if (playerPos) glowGroup.position.set(playerPos.x, playerPos.y, playerPos.z);
+          const fade = Math.min(1, glowTimer / 0.8);
+          glowBeam.material.opacity = 0.32 * fade;
+          glowBeam.rotation.y = time * 2.5;
+          glowHalo.material.opacity = 0.75 * fade;
+          glowHalo.scale.setScalar(1 + Math.sin(time * 8) * 0.14);
+          for (let i = 0; i < sparkles.length; i++) {
+            const a = time * 3.5 + (i / sparkles.length) * Math.PI * 2;
+            const h = ((time * 1.8 + i * 0.22) % 1) * 4.5;
+            sparkles[i].position.set(Math.cos(a) * 1.25, h, Math.sin(a) * 1.25);
+            sparkles[i].rotation.y = time * 5;
+            sparkles[i].material.opacity = (1 - h / 4.5) * fade;
+          }
+          if (glowTimer <= 0) glowGroup.visible = false;
         }
       },
       getWaveHeightAt(x, z, time) {
@@ -519,7 +781,6 @@
     counter.receiveShadow = true;
     group.add(counter);
 
-    // 4 Corner posts
     for (const px of [-2.0, 2.0]) {
       for (const pz of [-0.75, 0.75]) {
         const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 2.9, 6), woodMat);
@@ -529,7 +790,6 @@
       }
     }
 
-    // Striped Awning
     for (let i = 0; i < 6; i++) {
       const stripe = new THREE.Mesh(
         new THREE.BoxGeometry(0.76, 0.14, 2.3),
@@ -541,7 +801,6 @@
       group.add(stripe);
     }
 
-    // Friendly NPC Fisherman behind counter
     const npc = createFishermanModel({
       shirtColor: '#' + shirtColor.toString(16).padStart(6, '0'),
       hatColor: '#ffffff',
@@ -550,7 +809,6 @@
     npc.root.position.set(0, 0, -1.4);
     group.add(npc.root);
 
-    // Glowing Ground Interaction Ring
     const ring = new THREE.Mesh(
       new THREE.RingGeometry(3.4, 3.85, 24),
       new THREE.MeshBasicMaterial({ color: ringColor, side: THREE.DoubleSide, transparent: true, opacity: 0.75 })
@@ -559,7 +817,6 @@
     ring.position.set(0, 0.08, 1.2);
     group.add(ring);
 
-    // Floating 3D Sign
     const sign = createSignSprite(signText, signBg, '#ffffff');
     sign.position.set(0, 4.15, 0);
     group.add(sign);
@@ -574,10 +831,9 @@
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x854d0e, roughness: 0.9 });
     const leafMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.75, flatShading: true });
 
-    const segs = 5;
     let curY = 0;
     let curX = 0;
-    for (let i = 0; i < segs; i++) {
+    for (let i = 0; i < 5; i++) {
       const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.24 - i * 0.025, 0.30 - i * 0.025, 1.35, 7), trunkMat);
       seg.position.set(curX, curY + 0.65, 0);
       seg.rotation.z = -0.06 * i;
@@ -662,6 +918,28 @@
     scene.add(group);
   }
 
+  function createCampfire(scene, x, z) {
+    const y = getSandHeight(x, z);
+    const group = new THREE.Group();
+    group.position.set(x, y, z);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const stone = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(0.24, 0),
+        new THREE.MeshStandardMaterial({ color: 0x64748b, flatShading: true })
+      );
+      stone.position.set(Math.cos(a) * 0.72, 0.12, Math.sin(a) * 0.72);
+      group.add(stone);
+    }
+    const flame = new THREE.Mesh(
+      new THREE.ConeGeometry(0.36, 0.85, 6),
+      new THREE.MeshBasicMaterial({ color: 0xf97316 })
+    );
+    flame.position.y = 0.48;
+    group.add(flame);
+    scene.add(group);
+  }
+
   function createCloud() {
     const group = new THREE.Group();
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true });
@@ -676,6 +954,7 @@
   root.BeachWorld = {
     createBeachWorld,
     createFishermanModel,
+    createFishMesh,
     createNameSprite,
     createSignSprite,
     getGroundHeight,

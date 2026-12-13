@@ -3,6 +3,7 @@
   const {
     createBeachWorld,
     createFishermanModel,
+    createFishMesh,
     createNameSprite,
     getGroundHeight,
     getFishingZone,
@@ -10,7 +11,7 @@
   } = window.BeachWorld;
 
   // =============================================
-  // WEB AUDIO SOUND EFFECTS (Zero external files)
+  // WEB AUDIO SOUND EFFECTS
   // =============================================
   let audioCtx = null;
   function ensureAudio() {
@@ -41,7 +42,12 @@
   }
 
   const SFX = {
-    cast: () => playTone(260, 0.22, 'triangle', 0.14, 520),
+    castGood: () => {
+      playTone(440, 0.12, 'triangle', 0.14, 780);
+      setTimeout(() => playTone(880, 0.14, 'sine', 0.12), 70);
+    },
+    castMed: () => playTone(320, 0.18, 'triangle', 0.13, 500),
+    castBad: () => playTone(220, 0.22, 'sawtooth', 0.08, 140),
     splash: () => playTone(180, 0.25, 'sine', 0.16, 75),
     bite: () => {
       playTone(660, 0.1, 'square', 0.1);
@@ -51,6 +57,12 @@
       playTone(523, 0.12, 'triangle', 0.14);
       setTimeout(() => playTone(659, 0.12, 'triangle', 0.14), 100);
       setTimeout(() => playTone(784, 0.24, 'triangle', 0.16), 200);
+    },
+    catchGood: () => {
+      playTone(523, 0.12, 'triangle', 0.16);
+      setTimeout(() => playTone(659, 0.12, 'triangle', 0.16), 90);
+      setTimeout(() => playTone(784, 0.12, 'triangle', 0.16), 180);
+      setTimeout(() => playTone(1046, 0.35, 'triangle', 0.18), 270);
     },
     fail: () => playTone(280, 0.3, 'sawtooth', 0.1, 110),
     cash: () => {
@@ -62,7 +74,7 @@
   // =============================================
   // PLAYER SAVE PROFILE
   // =============================================
-  const STORAGE_KEY = 'how_to_fish_beach_save_v1';
+  const STORAGE_KEY = 'simple_fishing_save_v1';
   const SHIRT_COLORS = ['#f59e0b', '#ef4444', '#0ea5e9', '#22c55e', '#a855f7', '#ec4899', '#334155'];
   const HAT_COLORS = ['#fde047', '#f8fafc', '#fb923c', '#38bdf8', '#4ade80', '#f472b6', '#1e293b'];
 
@@ -82,7 +94,7 @@
       ownedRods: ['driftwood'],
       equippedRodId: 'driftwood',
       bucket: [],
-      indexStats: {} // { fishId: { count, bestKg } }
+      indexStats: {}
     };
   }
 
@@ -109,7 +121,7 @@
   }
 
   // =============================================
-  // THREE.JS SCENE & WORLD INIT
+  // THREE.JS SCENE & CHROMEBOOK QUALITY SETUP
   // =============================================
   const canvas = document.getElementById('game-canvas');
   const isChromebook = /CrOS/i.test(navigator.userAgent || '') || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
@@ -130,7 +142,6 @@
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 300);
-
   const world = createBeachWorld(scene);
 
   // Local Player Model
@@ -147,10 +158,13 @@
     y: getGroundHeight(0, 15),
     z: 15,
     vy: 0,
-    rotY: Math.PI, // face the ocean (-Z)
+    rotY: Math.PI,
     onGround: true,
     animState: 'idle',
-    walkPhase: 0
+    walkPhase: 0,
+    castSwingTimer: 0,
+    fpDistAccum: 0,
+    fpLeft: false
   };
   localAvatar.root.position.set(playerState.x, playerState.y, playerState.z);
   localAvatar.root.rotation.y = playerState.rotY;
@@ -180,40 +194,43 @@
   lineMesh.visible = false;
   scene.add(lineMesh);
 
-  // Celebratory 3D Caught Fish Mesh above player
-  const catchPropGroup = new THREE.Group();
-  const propBody = new THREE.Mesh(
-    new THREE.SphereGeometry(0.35, 10, 8),
-    new THREE.MeshStandardMaterial({ color: 0x38bdf8 })
-  );
-  propBody.scale.set(0.55, 0.75, 1.45);
-  const propTail = new THREE.Mesh(
-    new THREE.ConeGeometry(0.28, 0.4, 4),
-    new THREE.MeshStandardMaterial({ color: 0xfacc15 })
-  );
-  propTail.rotation.x = Math.PI / 2;
-  propTail.position.z = -0.58;
-  catchPropGroup.add(propBody, propTail);
-  catchPropGroup.visible = false;
-  scene.add(catchPropGroup);
+  // Stylized 3D Caught Fish Mesh above player
+  const catchFishVisual = createFishMesh();
+  catchFishVisual.group.visible = false;
+  scene.add(catchFishVisual.group);
   let catchPropTimer = 0;
 
   // =============================================
-  // FISHING & FISCH MINIGAME STATE
+  // FISHING, WATER AIMING & VERTICAL BARS STATE
   // =============================================
+  const raycaster = new THREE.Raycaster();
+  const waterPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const pointerNDC = new THREE.Vector2(0, 0);
+  let hoveredWaterSpot = null; // { x, z, boosted }
+
   const fishing = {
-    phase: 'idle', // 'idle' | 'charging' | 'flying' | 'waiting' | 'bite' | 'reeling'
-    charge: 0,
+    phase: 'idle', // 'idle' | 'timing' | 'flying' | 'waiting' | 'bite' | 'reeling'
+    aimTarget: new THREE.Vector3(),
+    // Up-and-down timing cast bar
+    timingPos: 0.5,
+    timingDir: 1,
+    castQuality: 'good', // 'good' | 'medium' | 'bad'
+    // Bobber parabolic arc
+    flyStart: new THREE.Vector3(),
+    flyEnd: new THREE.Vector3(),
+    flyTime: 0,
+    flyDur: 0.65,
     bobberPos: new THREE.Vector3(),
-    bobberVel: new THREE.Vector3(),
     waitTimer: 0,
     biteTimer: 0,
+    reelingInLine: false,
     hookedRoll: null,
-    // Fisch bar mechanics
-    barPos: 0.35,      // left edge [0 .. 1 - barWidth]
+    activeSpotIndex: null,
+    // Vertical Fisch reel bar mechanics (0 = bottom, 1 = top)
+    barPos: 0.35,
     barVel: 0,
-    barWidth: 0.28,
-    fishPos: 0.5,      // [0.04 .. 0.96]
+    barHeight: 0.28,
+    fishPos: 0.5,
     fishTarget: 0.5,
     fishMoveTimer: 0,
     progress: 0.32,
@@ -227,7 +244,7 @@
   let myNetId = null;
   let isOnline = false;
   let reconnectTimer = null;
-  const remotePlayers = new Map(); // id -> { avatar, nameSprite, bobber, line, targetX, targetY, targetZ, targetRotY, state, bobberPos }
+  const remotePlayers = new Map();
   let serverLeaderboards = { topMoney: [], topFish: [] };
   let activeLbTab = 'money';
 
@@ -267,7 +284,7 @@
         clearTimeout(reconnectTimer);
         reconnectTimer = null;
       }
-      setConnStatus(true, 'Online · Sunny Beach');
+      setConnStatus(true, 'Online · Simple Fishing');
       const best = getPersonalBestFish();
       ws.send(JSON.stringify({
         type: 'join',
@@ -353,7 +370,7 @@
         break;
       case 'player_catch':
         if (msg.playerId !== myNetId) {
-          showCenterToast(`${msg.playerName} caught a ${msg.kg.toFixed(1)} kg ${msg.fishName}!`, msg.rarity);
+          showCenterToast(`${msg.playerName} caught a ${msg.kg.toFixed(1)} kg ${msg.fishName}!`, msg.rarity, false);
         }
         break;
     }
@@ -441,7 +458,7 @@
   // INPUT & CAMERA CONTROLS
   // =============================================
   const keys = {};
-  let camYaw = 0; // looking from +Z toward ocean (-Z)
+  let camYaw = 0;
   let camPitch = 0.36;
   let camDist = 9.0;
   let isRightDragging = false;
@@ -480,7 +497,10 @@
     if (!started) return;
 
     if (e.code === 'Space') {
-      if (fishing.phase === 'reeling') {
+      if (fishing.phase === 'timing') {
+        finishTimingCast();
+        e.preventDefault();
+      } else if (fishing.phase === 'reeling') {
         fishing.holdingInput = true;
         e.preventDefault();
       } else if (fishing.phase === 'bite') {
@@ -492,6 +512,9 @@
       }
     }
 
+    if (e.code === 'KeyR' && fishing.phase === 'waiting' && !isModalOpen()) {
+      fishing.reelingInLine = true;
+    }
     if (e.code === 'KeyI' && !isModalOpen()) openFishIndex();
     if (e.code === 'KeyC' && !isModalOpen()) togglePointerLook();
     if (e.code === 'KeyL' && !isModalOpen()) {
@@ -506,6 +529,12 @@
     }
   });
 
+  window.addEventListener('keyup', (e) => {
+    keys[e.code] = false;
+    if (e.code === 'Space') fishing.holdingInput = false;
+    if (e.code === 'KeyR') fishing.reelingInLine = false;
+  });
+
   function togglePointerLook() {
     if (document.pointerLockElement === canvas) {
       document.exitPointerLock();
@@ -518,12 +547,8 @@
     const locked = document.pointerLockElement === canvas;
     const lookBtn = document.getElementById('btn-look');
     if (lookBtn) lookBtn.classList.toggle('primary', locked);
-  });
-
-  window.addEventListener('keyup', (e) => {
-    keys[e.code] = false;
-    if (e.code === 'Space') {
-      fishing.holdingInput = false;
+    if (locked) {
+      pointerNDC.set(0, 0);
     }
   });
 
@@ -545,8 +570,12 @@
     if (document.pointerLockElement === canvas && started && !isModalOpen()) {
       camYaw -= (e.movementX || 0) * 0.0045;
       camPitch = Math.max(0.12, Math.min(1.05, camPitch + (e.movementY || 0) * 0.004));
+      pointerNDC.set(0, 0);
       return;
     }
+    pointerNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
+    pointerNDC.y = -(e.clientY / window.innerHeight) * 2 + 1;
+
     if (!isRightDragging) return;
     const dx = e.clientX - lastMouseX;
     const dy = e.clientY - lastMouseY;
@@ -565,36 +594,82 @@
     camDist = Math.max(4.5, Math.min(16, camDist + e.deltaY * 0.008));
   }, { passive: true });
 
-  // Also support touch/pointer on the Fisch minigame box directly
   const fischEl = document.getElementById('fisch-minigame');
   fischEl.addEventListener('pointerdown', (e) => {
     e.stopPropagation();
     if (fishing.phase === 'reeling') fishing.holdingInput = true;
+  });
+  const castWrapEl = document.getElementById('cast-timing-wrap');
+  castWrapEl.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    if (fishing.phase === 'timing') finishTimingCast();
   });
   window.addEventListener('pointerup', () => {
     fishing.holdingInput = false;
   });
 
   // =============================================
-  // FISHING LOGIC & FISCH REEL BAR
+  // WATER CLICK AIMING & TIMING CAST BAR
   // =============================================
-  function canCastHere() {
-    // Allow casting from pier or near water/beach facing ocean
-    return isOnPier(playerState.x, playerState.z) || playerState.z < 15.5;
+  function updateWaterAim() {
+    if (!started || isModalOpen() || fishing.phase !== 'idle') {
+      world.aimReticle.visible = false;
+      hoveredWaterSpot = null;
+      return;
+    }
+
+    raycaster.setFromCamera(pointerNDC, camera);
+    const hit = new THREE.Vector3();
+    const ok = raycaster.ray.intersectPlane(waterPlane, hit);
+    if (!ok || hit.z >= 6.4) {
+      world.aimReticle.visible = false;
+      hoveredWaterSpot = null;
+      return;
+    }
+
+    // Clamp aim point within max casting range (28m) from player
+    const dx = hit.x - playerState.x;
+    const dz = hit.z - playerState.z;
+    const dist = Math.hypot(dx, dz);
+    const maxRange = 28;
+    if (dist > maxRange) {
+      hit.x = playerState.x + (dx / dist) * maxRange;
+      hit.z = playerState.z + (dz / dist) * maxRange;
+    }
+    if (hit.z >= 6.4) {
+      world.aimReticle.visible = false;
+      hoveredWaterSpot = null;
+      return;
+    }
+
+    const boost = world.getBoostAt(hit.x, hit.z);
+    hoveredWaterSpot = { x: hit.x, z: hit.z, boost };
+    world.aimReticle.visible = true;
+    world.aimReticle.position.set(hit.x, 0.12, hit.z);
+    world.aimInner.material.color.set(boost ? 0xfacc15 : 0x4ade80);
   }
 
   function handlePrimaryPress() {
     if (fishing.phase === 'idle') {
-      if (!canCastHere()) {
-        showCenterToast('Walk closer to the ocean or onto the pier to cast!', 'Common');
+      if (!hoveredWaterSpot) {
+        showCenterToast('Click directly on the blue ocean water to aim your cast!', 'Common', false);
         return;
       }
-      fishing.phase = 'charging';
-      fishing.charge = 0;
-      document.getElementById('cast-power-wrap').style.display = 'block';
-    } else if (fishing.phase === 'waiting') {
-      // Cancel cast early
-      cancelFishing();
+      fishing.aimTarget.set(hoveredWaterSpot.x, 0, hoveredWaterSpot.z);
+      fishing.phase = 'timing';
+      fishing.timingPos = 0.1;
+      fishing.timingDir = 1;
+
+      // Turn player toward aimed water spot
+      playerState.rotY = Math.atan2(
+        fishing.aimTarget.x - playerState.x,
+        fishing.aimTarget.z - playerState.z
+      );
+
+      world.aimReticle.visible = false;
+      document.getElementById('cast-timing-wrap').style.display = 'flex';
+    } else if (fishing.phase === 'timing') {
+      finishTimingCast();
     } else if (fishing.phase === 'bite') {
       startReelingMinigame();
     } else if (fishing.phase === 'reeling') {
@@ -605,52 +680,89 @@
   function handlePrimaryRelease() {
     if (fishing.phase === 'reeling') {
       fishing.holdingInput = false;
-      return;
-    }
-    if (fishing.phase === 'charging') {
-      document.getElementById('cast-power-wrap').style.display = 'none';
-      launchBobber(Math.max(0.25, fishing.charge));
     }
   }
 
-  function launchBobber(power) {
-    fishing.phase = 'flying';
-    const dirX = Math.sin(playerState.rotY);
-    const dirZ = Math.cos(playerState.rotY);
+  function finishTimingCast() {
+    document.getElementById('cast-timing-wrap').style.display = 'none';
+    const p = fishing.timingPos; // 0 (bottom) .. 1 (top), green is 0.39..0.61
 
-    const startPos = new THREE.Vector3(
-      playerState.x + dirX * 1.4,
-      playerState.y + 2.3,
-      playerState.z + dirZ * 1.4
+    let quality = 'bad';
+    let scatterMin = 5.2;
+    let scatterMax = 8.4;
+    if (p >= 0.39 && p <= 0.61) {
+      quality = 'good';
+      scatterMin = 0.1;
+      scatterMax = 0.65;
+      SFX.castGood();
+      showCenterToast('🎯 GOOD CAST! Pinpoint accuracy!', 'Uncommon', false);
+    } else if (p >= 0.18 && p <= 0.82) {
+      quality = 'medium';
+      scatterMin = 2.0;
+      scatterMax = 4.2;
+      SFX.castMed();
+      showCenterToast('👌 MEDIUM CAST! Slightly off target.', 'Common', false);
+    } else {
+      quality = 'bad';
+      SFX.castBad();
+      showCenterToast('💨 BAD CAST! Bobber drifted far!', 'Common', false);
+    }
+    fishing.castQuality = quality;
+
+    const ang = Math.random() * Math.PI * 2;
+    const rad = scatterMin + Math.random() * (scatterMax - scatterMin);
+    const landX = Math.max(-55, Math.min(55, fishing.aimTarget.x + Math.cos(ang) * rad));
+    const landZ = Math.min(6.0, Math.max(-56, fishing.aimTarget.z + Math.sin(ang) * rad));
+
+    fishing.flyStart.set(
+      playerState.x + Math.sin(playerState.rotY) * 1.3,
+      playerState.y + 2.4,
+      playerState.z + Math.cos(playerState.rotY) * 1.3
     );
-    fishing.bobberPos.copy(startPos);
-    const speed = 9 + power * 15;
-    fishing.bobberVel.set(dirX * speed, 4.5 + power * 4.5, dirZ * speed);
+    fishing.flyEnd.set(landX, 0, landZ);
+    fishing.flyTime = 0;
+    fishing.flyDur = 0.55;
+    fishing.phase = 'flying';
+    playerState.castSwingTimer = 0.38;
 
-    bobberGroup.position.copy(startPos);
+    bobberGroup.position.copy(fishing.flyStart);
     bobberGroup.visible = true;
     lineMesh.visible = true;
-    SFX.cast();
+  }
+
+  function updateWaitActionButtons() {
+    const show = fishing.phase === 'waiting';
+    document.getElementById('btn-reel').style.display = show ? 'flex' : 'none';
+    document.getElementById('btn-cancel-cast').style.display = show ? 'flex' : 'none';
   }
 
   function cancelFishing() {
     fishing.phase = 'idle';
     fishing.holdingInput = false;
+    fishing.reelingInLine = false;
+    fishing.activeSpotIndex = null;
     bobberGroup.visible = false;
     lineMesh.visible = false;
     document.getElementById('bite-alert').style.display = 'none';
     document.getElementById('fisch-minigame').style.display = 'none';
-    document.getElementById('cast-power-wrap').style.display = 'none';
+    document.getElementById('cast-timing-wrap').style.display = 'none';
+    updateWaitActionButtons();
   }
 
   function startReelingMinigame() {
     const rod = getRodById(profile.equippedRodId);
     const zone = getFishingZone(fishing.bobberPos.z);
-    const roll = rollCatch(rod.id, zone);
+    const boost = world.getBoostAt(fishing.bobberPos.x, fishing.bobberPos.z);
+    fishing.activeSpotIndex = boost ? boost.spotIndex : null;
+
+    const castLuck = fishing.castQuality === 'good' ? 1.2 : 1.0;
+    const totalLuck = (boost ? boost.luckMult : 1.0) * castLuck;
+    const roll = rollCatch(rod.id, zone, totalLuck);
 
     fishing.hookedRoll = roll;
     fishing.phase = 'reeling';
-    fishing.barWidth = rod.control;
+    fishing.reelingInLine = false;
+    fishing.barHeight = rod.control;
     fishing.barPos = 0.5 - rod.control / 2;
     fishing.barVel = 0;
     fishing.fishPos = 0.5;
@@ -659,48 +771,89 @@
     fishing.progress = 0.34;
     fishing.holdingInput = false;
 
+    updateWaitActionButtons();
     document.getElementById('bite-alert').style.display = 'none';
     const barEl = document.getElementById('fisch-control-bar');
-    barEl.style.width = `${(fishing.barWidth * 100).toFixed(1)}%`;
+    barEl.style.height = `${(fishing.barHeight * 100).toFixed(1)}%`;
 
     const warnEl = document.getElementById('fisch-warning');
     warnEl.style.display = roll.overweight ? 'inline' : 'none';
-    warnEl.textContent = `⚠ HEAVY (${roll.kg.toFixed(1)}kg > ${rod.maxKg}kg Max)`;
+    warnEl.textContent = `⚠ HEAVY (${roll.kg.toFixed(1)}kg > ${rod.maxKg}kg)`;
 
     document.getElementById('fisch-minigame').style.display = 'block';
   }
 
   function updateFishing(dt, elapsed) {
-    if (fishing.phase === 'charging') {
-      fishing.charge = Math.min(1, fishing.charge + dt * 1.15);
-      document.getElementById('cast-fill').style.width = `${Math.round(fishing.charge * 100)}%`;
+    if (fishing.phase === 'timing') {
+      fishing.timingPos += fishing.timingDir * 1.95 * dt;
+      if (fishing.timingPos >= 1) {
+        fishing.timingPos = 1;
+        fishing.timingDir = -1;
+      } else if (fishing.timingPos <= 0) {
+        fishing.timingPos = 0;
+        fishing.timingDir = 1;
+      }
+      document.getElementById('cast-timing-marker').style.bottom = `${(fishing.timingPos * 100).toFixed(1)}%`;
     } else if (fishing.phase === 'flying') {
-      fishing.bobberVel.y -= 18 * dt;
-      fishing.bobberPos.addScaledVector(fishing.bobberVel, dt);
+      fishing.flyTime += dt;
+      const t = Math.min(1, fishing.flyTime / fishing.flyDur);
+      fishing.bobberPos.lerpVectors(fishing.flyStart, fishing.flyEnd, t);
+      fishing.bobberPos.y += Math.sin(t * Math.PI) * 3.8;
       bobberGroup.position.copy(fishing.bobberPos);
 
-      const waveY = world.getWaveHeightAt(fishing.bobberPos.x, fishing.bobberPos.z, elapsed);
-      // Landed in water?
-      if (fishing.bobberPos.z < 6.8 && fishing.bobberPos.y <= waveY) {
+      if (t >= 1) {
+        const waveY = world.getWaveHeightAt(fishing.bobberPos.x, fishing.bobberPos.z, elapsed);
         fishing.bobberPos.y = waveY;
         fishing.phase = 'waiting';
         const rod = getRodById(profile.equippedRodId);
-        fishing.waitTimer = (1.6 + Math.random() * 2.6) / (rod.lureSpeed || 1);
+        const boost = world.getBoostAt(fishing.bobberPos.x, fishing.bobberPos.z);
+        const speedMult = (rod.lureSpeed || 1) * (boost ? boost.speedMult : 1) * (fishing.castQuality === 'good' ? 1.2 : 1);
+        fishing.waitTimer = (1.6 + Math.random() * 2.5) / speedMult;
         SFX.splash();
-      } else if (fishing.bobberPos.z >= 6.8 && fishing.bobberPos.y <= getGroundHeight(fishing.bobberPos.x, fishing.bobberPos.z)) {
-        // Landed on dry sand!
-        showCenterToast('Cast into the blue ocean water, not the sand!', 'Common');
-        cancelFishing();
+        updateWaitActionButtons();
+        if (boost) {
+          showCenterToast('✨ Landed in Boosted Ripple Spot! (2.1x Luck!)', 'Rare', false);
+        }
       }
     } else if (fishing.phase === 'waiting') {
+      // Allow slowly reeling in toward player!
+      if (fishing.reelingInLine || keys['KeyR']) {
+        const dx = playerState.x - fishing.bobberPos.x;
+        const dz = playerState.z - fishing.bobberPos.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 2.6 || fishing.bobberPos.z >= 6.4) {
+          cancelFishing();
+          return;
+        }
+        const pullSpeed = 4.6 * dt;
+        fishing.bobberPos.x += (dx / d) * pullSpeed;
+        fishing.bobberPos.z += (dz / d) * pullSpeed;
+      }
+
+      // If player walks too far from bobber, gently drag or snap in
+      const lineDist = Math.hypot(playerState.x - fishing.bobberPos.x, playerState.z - fishing.bobberPos.z);
+      if (lineDist > 36) {
+        const dx = playerState.x - fishing.bobberPos.x;
+        const dz = playerState.z - fishing.bobberPos.z;
+        fishing.bobberPos.x += (dx / lineDist) * (lineDist - 36);
+        fishing.bobberPos.z += (dz / lineDist) * (lineDist - 36);
+        if (fishing.bobberPos.z >= 6.5) {
+          cancelFishing();
+          return;
+        }
+      }
+
       const waveY = world.getWaveHeightAt(fishing.bobberPos.x, fishing.bobberPos.z, elapsed);
       fishing.bobberPos.y = waveY + Math.sin(elapsed * 4) * 0.04;
       bobberGroup.position.copy(fishing.bobberPos);
 
-      fishing.waitTimer -= dt;
+      const boost = world.getBoostAt(fishing.bobberPos.x, fishing.bobberPos.z);
+      fishing.waitTimer -= dt * (boost ? 1.35 : 1.0);
       if (fishing.waitTimer <= 0) {
         fishing.phase = 'bite';
-        fishing.biteTimer = 2.6;
+        fishing.biteTimer = 2.7;
+        fishing.reelingInLine = false;
+        updateWaitActionButtons();
         document.getElementById('bite-alert').style.display = 'block';
         SFX.bite();
       }
@@ -711,7 +864,7 @@
 
       fishing.biteTimer -= dt;
       if (fishing.biteTimer <= 0) {
-        showCenterToast('Too slow! The fish got away.', 'Common');
+        showCenterToast('Too slow! The fish got away.', 'Common', false);
         SFX.fail();
         cancelFishing();
       }
@@ -723,7 +876,6 @@
       updateFischMinigame(dt);
     }
 
-    // Update 3D Fishing Line from rod tip to bobber
     if (lineMesh.visible) {
       localAvatar.root.updateMatrixWorld(true);
       const tipWorld = new THREE.Vector3();
@@ -740,22 +892,22 @@
     const roll = fishing.hookedRoll;
     const diff = roll.fish.difficulty;
 
-    // 1. Control Bar Physics (Hold Click/Space accelerates right; Release pulls left)
+    // Vertical Up/Down Control Bar Physics (Hold Click/Space moves UP; Release falls DOWN)
     const accel = fishing.holdingInput ? 2.65 : -2.15;
     fishing.barVel += accel * dt;
-    fishing.barVel *= Math.pow(0.08, dt); // gentle damping so it feels snappy
+    fishing.barVel *= Math.pow(0.08, dt);
     fishing.barPos += fishing.barVel * dt;
 
-    const maxLeft = 1 - fishing.barWidth;
+    const maxBottom = 1 - fishing.barHeight;
     if (fishing.barPos < 0) {
       fishing.barPos = 0;
       fishing.barVel = Math.max(0, -fishing.barVel * 0.28);
-    } else if (fishing.barPos > maxLeft) {
-      fishing.barPos = maxLeft;
+    } else if (fishing.barPos > maxBottom) {
+      fishing.barPos = maxBottom;
       fishing.barVel = Math.min(0, -fishing.barVel * 0.28);
     }
 
-    // 2. Fish AI Darting (calmed by Rod Resilience)
+    // Fish AI swimming up and down
     const calmFactor = 1 - rod.resilience * 0.72;
     const overweightBoost = roll.overweight ? 1.38 : 1.0;
     const effectiveDiff = Math.min(1.25, diff * calmFactor * overweightBoost);
@@ -770,14 +922,10 @@
 
     const fishSpeed = (0.35 + effectiveDiff * 1.15) * dt;
     const dir = fishing.fishTarget - fishing.fishPos;
-    if (Math.abs(dir) <= fishSpeed) {
-      fishing.fishPos = fishing.fishTarget;
-    } else {
-      fishing.fishPos += Math.sign(dir) * fishSpeed;
-    }
+    if (Math.abs(dir) <= fishSpeed) fishing.fishPos = fishing.fishTarget;
+    else fishing.fishPos += Math.sign(dir) * fishSpeed;
 
-    // 3. Overlap Check & Progress
-    const inside = fishing.fishPos >= fishing.barPos && fishing.fishPos <= fishing.barPos + fishing.barWidth;
+    const inside = fishing.fishPos >= fishing.barPos && fishing.fishPos <= fishing.barPos + fishing.barHeight;
     if (inside) {
       fishing.progress += 0.29 * dt;
     } else {
@@ -786,18 +934,17 @@
     }
     fishing.progress = Math.max(0, Math.min(1, fishing.progress));
 
-    // Update UI DOM
     const barEl = document.getElementById('fisch-control-bar');
     const fishEl = document.getElementById('fisch-fish-icon');
     const progEl = document.getElementById('fisch-progress-fill');
 
-    barEl.style.left = `${(fishing.barPos * 100).toFixed(2)}%`;
+    barEl.style.bottom = `${(fishing.barPos * 100).toFixed(2)}%`;
     barEl.classList.toggle('locked-on', inside);
-    fishEl.style.left = `${(fishing.fishPos * 100).toFixed(2)}%`;
-    progEl.style.width = `${(fishing.progress * 100).toFixed(1)}%`;
+    fishEl.style.bottom = `${(fishing.fishPos * 100).toFixed(2)}%`;
+    progEl.style.height = `${(fishing.progress * 100).toFixed(1)}%`;
     progEl.style.background = inside
-      ? 'linear-gradient(90deg, #38bdf8, #4ade80)'
-      : 'linear-gradient(90deg, #fb7185, #f59e0b)';
+      ? 'linear-gradient(0deg, #38bdf8, #4ade80)'
+      : 'linear-gradient(0deg, #fb7185, #f59e0b)';
 
     if (fishing.progress >= 1) {
       completeCatch(roll);
@@ -807,24 +954,22 @@
         roll.overweight
           ? `Line snapped! ${roll.fish.name} (${roll.kg.toFixed(1)} kg) was too heavy for your rod!`
           : `The ${roll.fish.name} escaped!`,
-        'Common'
+        'Common',
+        false
       );
       cancelFishing();
     }
   }
 
   function completeCatch(roll) {
-    SFX.catch();
     const { fish, kg, value } = roll;
     const uid = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
-    profile.bucket.push({
-      uid,
-      fishId: fish.id,
-      kg,
-      value,
-      locked: false
-    });
+    if (fishing.activeSpotIndex !== null) {
+      world.consumeBoostSpot(fishing.activeSpotIndex);
+    }
+
+    profile.bucket.push({ uid, fishId: fish.id, kg, value, locked: false });
 
     const prev = profile.indexStats[fish.id] || { count: 0, bestKg: 0 };
     const isNewSpecies = prev.count === 0;
@@ -838,28 +983,35 @@
     refreshHud();
     cancelFishing();
 
-    // Show 3D fish above player
-    propBody.material.color.set(fish.color);
-    propTail.material.color.set(fish.accent);
-    const scaleBoost = Math.min(2.2, 0.7 + Math.log10(kg + 1) * 0.55);
-    catchPropGroup.scale.setScalar(scaleBoost);
-    catchPropGroup.visible = true;
-    catchPropTimer = 2.6;
+    // Show stylized 3D fish above player
+    catchFishVisual.setColors(fish.color, fish.accent);
+    const scaleBoost = Math.min(2.3, 0.75 + Math.log10(kg + 1) * 0.55);
+    catchFishVisual.group.scale.setScalar(scaleBoost);
+    catchFishVisual.group.visible = true;
+    catchPropTimer = 2.8;
+
+    // Trigger glowing aura & fanfare for good catches (Uncommon+ or new best/species)
+    const rOrder = RARITIES[fish.rarity]?.order || 1;
+    const isGoodFish = rOrder >= 2 || isNewBest;
+    if (isGoodFish) {
+      SFX.catchGood();
+      const glowColor = RARITIES[fish.rarity]?.color || '#facc15';
+      world.triggerCatchGlow(playerState.x, playerState.y, playerState.z, glowColor);
+    } else {
+      SFX.catch();
+    }
 
     const tags = [];
     if (isNewSpecies) tags.push('✨ NEW INDEX!');
     if (isNewBest) tags.push('⚖️ PERSONAL BEST!');
     showCenterToast(
       `Caught ${fish.name} — ${kg.toFixed(1)} kg ($${value})! ${tags.join(' ')}`,
-      fish.rarity
+      fish.rarity,
+      isGoodFish
     );
 
     if (isOnline) {
-      sendNet({
-        type: 'catch',
-        fishId: fish.id,
-        kg
-      });
+      sendNet({ type: 'catch', fishId: fish.id, kg });
     } else {
       updateLocalLeaderboards();
     }
@@ -888,14 +1040,18 @@
   }
 
   let toastTimer = null;
-  function showCenterToast(text, rarity) {
+  function showCenterToast(text, rarity, glow = false) {
     const el = document.getElementById('catch-toast');
     const rStyle = RARITIES[rarity] || RARITIES.Common;
     el.style.borderColor = rStyle.color;
+    el.classList.toggle('glow-good', Boolean(glow));
     el.innerHTML = `<div style="font-size:12px;font-weight:800;color:${rStyle.color};text-transform:uppercase;margin-bottom:3px;">${rarity}</div><div style="font-size:16px;font-weight:800;">${text}</div>`;
     el.style.display = 'block';
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { el.style.display = 'none'; }, 3200);
+    toastTimer = setTimeout(() => {
+      el.style.display = 'none';
+      el.classList.remove('glow-good');
+    }, 3200);
   }
 
   function setConnStatus(online, text) {
@@ -976,7 +1132,7 @@
         </div>
         <div style="font-size:12px;color:#94a3b8;">${rod.desc}</div>
         <div class="stat-bars">
-          <div>Control (Bar Width): <strong>${Math.round(rod.control * 100)}%</strong></div>
+          <div>Control (Bar Height): <strong>${Math.round(rod.control * 100)}%</strong></div>
           <div>Resilience (Calm Fish): <strong>${Math.round(rod.resilience * 100)}%</strong></div>
           <div>Luck: <strong>${rod.luck.toFixed(2)}x</strong> · Speed: <strong>${rod.lureSpeed.toFixed(2)}x</strong></div>
           <div>Max Weight: <strong>${rod.maxKg.toLocaleString()} kg</strong></div>
@@ -1046,7 +1202,7 @@
     };
 
     if (profile.bucket.length === 0) {
-      grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;color:var(--muted);padding:26px;">Your bucket is empty! Cast your rod in the ocean to catch fish.</div>';
+      grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;color:var(--muted);padding:26px;">Your bucket is empty! Click the water to cast and catch fish.</div>';
     } else {
       profile.bucket.forEach((item, index) => {
         const fish = getFishById(item.fishId);
@@ -1209,7 +1365,6 @@
     }
   };
 
-  // Button & Tab bindings
   document.querySelectorAll('.close-btn[data-close]').forEach((btn) => {
     btn.onclick = () => document.getElementById(btn.dataset.close).classList.remove('open');
   });
@@ -1239,56 +1394,95 @@
     document.getElementById('modal-start').classList.add('open');
   };
 
-  const btnCast = document.getElementById('btn-cast');
-  btnCast.addEventListener('pointerdown', (e) => {
+  const btnReel = document.getElementById('btn-reel');
+  btnReel.addEventListener('pointerdown', (e) => {
     e.stopPropagation();
-    ensureAudio();
-    if (!started || isModalOpen()) return;
-    handlePrimaryPress();
+    if (fishing.phase === 'waiting') fishing.reelingInLine = true;
   });
-  btnCast.addEventListener('pointerup', (e) => {
+  btnReel.addEventListener('pointerup', (e) => {
     e.stopPropagation();
-    handlePrimaryRelease();
+    fishing.reelingInLine = false;
   });
+  document.getElementById('btn-cancel-cast').onclick = cancelFishing;
 
-  let nearInteract = null; // 'sell' | 'shop' | null
+  let nearInteract = null;
   function triggerNearbyInteract() {
     if (nearInteract === 'sell') openSellArea();
     else if (nearInteract === 'shop') openShop();
   }
 
   // =============================================
-  // MAIN GAME LOOP
+  // ENHANCED CHARACTER ANIMATIONS & MAIN LOOP
   // =============================================
   let lastTime = performance.now();
   let netSyncTimer = 0;
 
-  function animateAvatar(avatar, state, walkPhase, dt) {
-    if (state === 'walk') {
+  function animateAvatar(avatar, state, walkPhase, dt, castSwing = 0) {
+    if (castSwing > 0) {
+      // Snappy forward casting whip
+      const t = castSwing / 0.38;
+      avatar.rightArmPivot.rotation.x = -2.2 * t - 0.3;
+      avatar.leftArmPivot.rotation.x = -0.5;
+      avatar.body.rotation.x = (1 - t) * 0.22;
+      return;
+    }
+
+    if (state === 'run') {
+      const swing = Math.sin(walkPhase) * 0.95;
+      avatar.leftLegPivot.rotation.x = swing;
+      avatar.rightLegPivot.rotation.x = -swing;
+      avatar.leftArmPivot.rotation.x = -swing * 0.95;
+      avatar.rightArmPivot.rotation.x = -0.35 + swing * 0.55;
+      avatar.body.position.y = Math.abs(Math.cos(walkPhase)) * 0.14;
+      avatar.body.rotation.x = 0.16;
+      avatar.headGroup.rotation.z = Math.sin(walkPhase) * 0.05;
+    } else if (state === 'walk') {
       const swing = Math.sin(walkPhase) * 0.65;
       avatar.leftLegPivot.rotation.x = swing;
       avatar.rightLegPivot.rotation.x = -swing;
       avatar.leftArmPivot.rotation.x = -swing * 0.7;
       avatar.rightArmPivot.rotation.x = -0.3 + swing * 0.25;
       avatar.body.position.y = Math.abs(Math.cos(walkPhase)) * 0.08;
-    } else if (state === 'cast' || state === 'reel') {
+      avatar.body.rotation.x = 0.05;
+      avatar.headGroup.rotation.z = 0;
+    } else if (state === 'windup') {
+      avatar.leftLegPivot.rotation.x = 0;
+      avatar.rightLegPivot.rotation.x = 0;
+      avatar.leftArmPivot.rotation.x = -0.35;
+      avatar.rightArmPivot.rotation.x = -2.35; // cocked back ready to cast!
+      avatar.body.rotation.x = -0.14;
+      avatar.body.position.y = 0;
+    } else if (state === 'reel') {
+      const t = performance.now() * 0.014;
+      avatar.leftLegPivot.rotation.x = 0.12;
+      avatar.rightLegPivot.rotation.x = -0.12;
+      avatar.leftArmPivot.rotation.x = -0.85 + Math.sin(t * 1.4) * 0.42; // cranking reel!
+      avatar.rightArmPivot.rotation.x = -1.05 + Math.sin(t) * 0.22;
+      avatar.body.rotation.x = -0.12;
+      avatar.body.position.y = 0;
+    } else if (state === 'cast') {
       avatar.leftLegPivot.rotation.x = 0;
       avatar.rightLegPivot.rotation.x = 0;
       avatar.leftArmPivot.rotation.x = -0.25;
-      avatar.rightArmPivot.rotation.x = state === 'reel'
-        ? -0.95 + Math.sin(performance.now() * 0.015) * 0.18
-        : -0.75;
+      avatar.rightArmPivot.rotation.x = -0.78;
+      avatar.body.rotation.x = 0;
       avatar.body.position.y = 0;
     } else {
       avatar.leftLegPivot.rotation.x *= Math.pow(0.01, dt);
       avatar.rightLegPivot.rotation.x *= Math.pow(0.01, dt);
       avatar.leftArmPivot.rotation.x *= Math.pow(0.01, dt);
       avatar.rightArmPivot.rotation.x = -0.25;
+      avatar.body.rotation.x *= Math.pow(0.01, dt);
       avatar.body.position.y = 0;
+      avatar.headGroup.rotation.z = 0;
     }
   }
 
   function updateLocalPlayer(dt) {
+    if (playerState.castSwingTimer > 0) {
+      playerState.castSwingTimer = Math.max(0, playerState.castSwingTimer - dt);
+    }
+
     if (started && !isModalOpen()) {
       if (keys['KeyQ']) camYaw += 1.9 * dt;
       if (keys['KeyE']) camYaw -= 1.9 * dt;
@@ -1300,23 +1494,26 @@
       if (keys['KeyA'] || keys['ArrowLeft']) moveX -= 1;
       if (keys['KeyD'] || keys['ArrowRight']) moveX += 1;
 
-      const moving = (moveX !== 0 || moveZ !== 0) && fishing.phase === 'idle';
+      const canWalk = fishing.phase === 'idle' || fishing.phase === 'waiting';
+      const moving = (moveX !== 0 || moveZ !== 0) && canWalk;
+
       if (moving) {
         const len = Math.hypot(moveX, moveZ);
         moveX /= len;
         moveZ /= len;
 
-        // Rotate movement by camera yaw
         const sinY = Math.sin(camYaw);
         const cosY = Math.cos(camYaw);
         const worldDX = moveX * cosY + moveZ * sinY;
         const worldDZ = -moveX * sinY + moveZ * cosY;
 
-        const speed = (keys['ShiftLeft'] || keys['ShiftRight']) ? 10.5 : 6.6;
+        const sprinting = keys['ShiftLeft'] || keys['ShiftRight'];
+        const speed = sprinting ? 10.6 : 6.6;
+        const prevX = playerState.x;
+        const prevZ = playerState.z;
         const nextX = Math.max(-52, Math.min(52, playerState.x + worldDX * speed * dt));
         const nextZ = Math.max(-32.5, Math.min(40, playerState.z + worldDZ * speed * dt));
 
-        // Keep player on beach or on the pier (prevent walking straight into deep ocean)
         const allowed = isOnPier(nextX, nextZ) || nextZ >= 4.4;
         if (allowed) {
           playerState.x = nextX;
@@ -1327,16 +1524,28 @@
           playerState.x = nextX;
         }
 
-        // Smoothly face movement direction
+        // Sand Footprints
+        const movedStep = Math.hypot(playerState.x - prevX, playerState.z - prevZ);
+        if (playerState.onGround && movedStep > 0) {
+          playerState.fpDistAccum += movedStep;
+          if (playerState.fpDistAccum >= 0.85) {
+            playerState.fpDistAccum = 0;
+            playerState.fpLeft = !playerState.fpLeft;
+            world.addFootprint(playerState.x, playerState.z, playerState.rotY, playerState.fpLeft);
+          }
+        }
+
         const targetRot = Math.atan2(worldDX, worldDZ);
         let diff = targetRot - playerState.rotY;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
         playerState.rotY += diff * Math.min(1, dt * 12);
 
-        playerState.walkPhase += dt * (keys['ShiftLeft'] ? 14 : 10);
-        playerState.animState = 'walk';
-      } else if (fishing.phase === 'reeling' || fishing.phase === 'bite') {
+        playerState.walkPhase += dt * (sprinting ? 15 : 10);
+        playerState.animState = sprinting ? 'run' : 'walk';
+      } else if (fishing.phase === 'timing') {
+        playerState.animState = 'windup';
+      } else if (fishing.phase === 'reeling' || fishing.phase === 'bite' || fishing.reelingInLine || keys['KeyR']) {
         playerState.animState = 'reel';
       } else if (fishing.phase !== 'idle') {
         playerState.animState = 'cast';
@@ -1345,7 +1554,6 @@
       }
     }
 
-    // Gravity & Ground clamping
     const groundY = getGroundHeight(playerState.x, playerState.z);
     playerState.vy -= 21 * dt;
     playerState.y += playerState.vy * dt;
@@ -1357,9 +1565,8 @@
 
     localAvatar.root.position.set(playerState.x, playerState.y, playerState.z);
     localAvatar.root.rotation.y = playerState.rotY;
-    animateAvatar(localAvatar, playerState.animState, playerState.walkPhase, dt);
+    animateAvatar(localAvatar, playerState.animState, playerState.walkPhase, dt, playerState.castSwingTimer);
 
-    // Zone indicator & Proximity checks
     const zoneLabel = isOnPier(playerState.x, playerState.z)
       ? (playerState.z < -25 ? 'Deep Pier' : 'Wooden Pier')
       : (playerState.z < 10 ? 'Shoreline' : 'Sunny Beach');
@@ -1393,17 +1600,20 @@
 
   function updateRemotePlayers(dt) {
     for (const rp of remotePlayers.values()) {
-      rp.avatar.root.position.x += (rp.targetX - rp.avatar.root.position.x) * Math.min(1, dt * 12);
+      const prevX = rp.avatar.root.position.x;
+      const prevZ = rp.avatar.root.position.z;
+      rp.avatar.root.position.x += (rp.targetX - prevX) * Math.min(1, dt * 12);
       rp.avatar.root.position.y += (rp.targetY - rp.avatar.root.position.y) * Math.min(1, dt * 12);
-      rp.avatar.root.position.z += (rp.targetZ - rp.avatar.root.position.z) * Math.min(1, dt * 12);
+      rp.avatar.root.position.z += (rp.targetZ - prevZ) * Math.min(1, dt * 12);
 
       let diff = rp.targetRotY - rp.avatar.root.rotation.y;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
       rp.avatar.root.rotation.y += diff * Math.min(1, dt * 12);
 
-      if (rp.state === 'walk') rp.walkPhase += dt * 10;
-      animateAvatar(rp.avatar, rp.state, rp.walkPhase, dt);
+      if (rp.state === 'run') rp.walkPhase += dt * 15;
+      else if (rp.state === 'walk') rp.walkPhase += dt * 10;
+      animateAvatar(rp.avatar, rp.state, rp.walkPhase, dt, 0);
 
       if (rp.bobberPos) {
         rp.bobber.visible = true;
@@ -1438,21 +1648,22 @@
     lastTime = now;
     const elapsed = now / 1000;
 
-    world.update(elapsed);
+    world.update(elapsed, dt, playerState);
     updateLocalPlayer(dt);
+    updateWaterAim();
     updateFishing(dt, elapsed);
     updateRemotePlayers(dt);
     updateCamera();
 
     if (catchPropTimer > 0) {
       catchPropTimer -= dt;
-      catchPropGroup.position.set(
+      catchFishVisual.group.position.set(
         playerState.x,
-        playerState.y + 3.1 + Math.sin(elapsed * 8) * 0.14,
+        playerState.y + 3.15 + Math.sin(elapsed * 8) * 0.14,
         playerState.z
       );
-      catchPropGroup.rotation.y += dt * 4.5;
-      if (catchPropTimer <= 0) catchPropGroup.visible = false;
+      catchFishVisual.group.rotation.y += dt * 4.5;
+      if (catchPropTimer <= 0) catchFishVisual.group.visible = false;
     }
 
     if (started && isOnline) {

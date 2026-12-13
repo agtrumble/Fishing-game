@@ -1,7 +1,7 @@
 {
   "name": "how-to-fish-beach",
   "version": "1.0.0",
-  "description": "3D multiplayer beach fishing game inspired by How to Fish (no guns, just fishing) with a Fisch-style click/hold reel bar, rod shop, fish index, selling area, and money/weight leaderboards.",
+  "description": "Simple Fishing: 3D multiplayer beach fishing game inspired by How to Fish (no guns, just fishing) with timing cast bar, vertical Fisch-style reel bar, boosted fishing spots, rod shop, fish index, selling area, and money/weight leaderboards.",
   "main": "server.js",
   "engines": {
     "node": ">=20"

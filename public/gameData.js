@@ -14,7 +14,7 @@
     Mythic:    { color: '#fb7185', bg: 'rgba(251,113,133,0.24)', order: 6, weightMult: 1.65 }
   };
 
-  // Control: base white bar width fraction (0.28 = 28% of track)
+  // Control: bar height fraction (0.28 = 28% of vertical track)
   // Resilience: 0..1 reduces fish darting speed & jitter
   // Luck: multiplies rare/heavy roll odds
   // LureSpeed: reduces bite wait time
@@ -28,33 +28,33 @@
       resilience: 0.12,
       luck: 1.0,
       lureSpeed: 1.0,
-      maxKg: 18,
+      maxKg: 12,
       color: '#8d6e63',
       tipColor: '#d7ccc8',
-      desc: 'Washed up on the beach. Gets the job done for small shore fish.'
+      desc: 'Washed up on the beach. Great for catching small shore fish.'
     },
     {
       id: 'bamboo',
       name: 'Bamboo Beach Rod',
-      price: 120,
+      price: 95,
       control: 0.34,
       resilience: 0.24,
       luck: 1.25,
       lureSpeed: 1.15,
-      maxKg: 45,
+      maxKg: 32,
       color: '#d4b46a',
       tipColor: '#84cc16',
-      desc: 'Lightweight and whippy. Wider control bar and handles medium reef fish.'
+      desc: 'Lightweight and whippy. Taller control bar and handles medium reef fish.'
     },
     {
       id: 'fiberglass',
       name: 'Fiberglass Cast Rod',
-      price: 450,
+      price: 320,
       control: 0.40,
       resilience: 0.38,
       luck: 1.6,
       lureSpeed: 1.35,
-      maxKg: 125,
+      maxKg: 90,
       color: '#0ea5e9',
       tipColor: '#e0f2fe',
       desc: 'Built for pier casting. Noticeably calmer fish movement and solid strength.'
@@ -62,12 +62,12 @@
     {
       id: 'carbon',
       name: 'Carbon Pro Rod',
-      price: 1250,
+      price: 900,
       control: 0.47,
       resilience: 0.52,
       luck: 2.0,
       lureSpeed: 1.55,
-      maxKg: 300,
+      maxKg: 240,
       color: '#334155',
       tipColor: '#f97316',
       desc: 'Sleek matte carbon shaft. Reels in feisty Tuna and Barracuda smoothly.'
@@ -75,12 +75,12 @@
     {
       id: 'coral',
       name: 'Coral Reef Rod',
-      price: 3600,
+      price: 2600,
       control: 0.55,
       resilience: 0.66,
       luck: 2.6,
       lureSpeed: 1.85,
-      maxKg: 750,
+      maxKg: 650,
       color: '#fb7185',
       tipColor: '#fde047',
       desc: 'Infused with sunlit coral. Huge control bar and attracts Epic predators.'
@@ -88,12 +88,12 @@
     {
       id: 'golden',
       name: 'Golden Tide Rod',
-      price: 9500,
+      price: 7500,
       control: 0.64,
       resilience: 0.80,
       luck: 3.4,
       lureSpeed: 2.15,
-      maxKg: 1800,
+      maxKg: 1700,
       color: '#eab308',
       tipColor: '#ffffff',
       desc: 'Forged from sunken doubloons. Tames Legendary giants with ease.'
@@ -101,7 +101,7 @@
     {
       id: 'trident',
       name: "Poseidon's Trident Rod",
-      price: 25000,
+      price: 20000,
       control: 0.74,
       resilience: 0.91,
       luck: 4.8,
@@ -113,14 +113,15 @@
     }
   ];
 
+  // Tighter, balanced economy: early shore catches earn $3-$15 so $100+ feels rewarding!
   const FISH_INDEX = [
     {
       id: 'sardine',
       name: 'Silver Sardine',
       rarity: 'Common',
       minKg: 0.2,
-      maxKg: 1.4,
-      pricePerKg: 14,
+      maxKg: 1.2,
+      pricePerKg: 5,
       difficulty: 0.22,
       zone: 'shore',
       color: '#cbd5e1',
@@ -132,8 +133,8 @@
       name: 'Sunny Clownfish',
       rarity: 'Common',
       minKg: 0.3,
-      maxKg: 1.8,
-      pricePerKg: 18,
+      maxKg: 1.6,
+      pricePerKg: 6,
       difficulty: 0.26,
       zone: 'shore',
       color: '#fb923c',
@@ -144,9 +145,9 @@
       id: 'sand_dab',
       name: 'Beach Flounder',
       rarity: 'Common',
-      minKg: 0.8,
-      maxKg: 4.2,
-      pricePerKg: 11,
+      minKg: 0.7,
+      maxKg: 3.6,
+      pricePerKg: 3.5,
       difficulty: 0.24,
       zone: 'shore',
       color: '#d6b48c',
@@ -157,9 +158,9 @@
       id: 'mackerel',
       name: 'Atlantic Mackerel',
       rarity: 'Common',
-      minKg: 1.0,
-      maxKg: 5.5,
-      pricePerKg: 12,
+      minKg: 0.9,
+      maxKg: 4.8,
+      pricePerKg: 3.8,
       difficulty: 0.30,
       zone: 'any',
       color: '#60a5fa',
@@ -170,9 +171,9 @@
       id: 'puffer',
       name: 'Spiky Pufferfish',
       rarity: 'Uncommon',
-      minKg: 1.2,
-      maxKg: 6.8,
-      pricePerKg: 22,
+      minKg: 1.0,
+      maxKg: 5.5,
+      pricePerKg: 6.5,
       difficulty: 0.36,
       zone: 'shore',
       color: '#fde047',
@@ -183,9 +184,9 @@
       id: 'red_snapper',
       name: 'Red Snapper',
       rarity: 'Uncommon',
-      minKg: 2.0,
-      maxKg: 12.5,
-      pricePerKg: 20,
+      minKg: 1.8,
+      maxKg: 10.0,
+      pricePerKg: 5.5,
       difficulty: 0.38,
       zone: 'any',
       color: '#f87171',
@@ -196,9 +197,9 @@
       id: 'sea_bass',
       name: 'Striped Sea Bass',
       rarity: 'Uncommon',
-      minKg: 3.5,
-      maxKg: 18.0,
-      pricePerKg: 18,
+      minKg: 3.0,
+      maxKg: 15.0,
+      pricePerKg: 5.0,
       difficulty: 0.42,
       zone: 'pier',
       color: '#94a3b8',
@@ -209,9 +210,9 @@
       id: 'parrotfish',
       name: 'Rainbow Parrotfish',
       rarity: 'Uncommon',
-      minKg: 2.2,
-      maxKg: 14.0,
-      pricePerKg: 24,
+      minKg: 2.0,
+      maxKg: 11.5,
+      pricePerKg: 6.8,
       difficulty: 0.40,
       zone: 'shore',
       color: '#2dd4bf',
@@ -222,9 +223,9 @@
       id: 'barracuda',
       name: 'Great Barracuda',
       rarity: 'Rare',
-      minKg: 8.0,
-      maxKg: 38.0,
-      pricePerKg: 28,
+      minKg: 7.0,
+      maxKg: 34.0,
+      pricePerKg: 7.5,
       difficulty: 0.54,
       zone: 'pier',
       color: '#cbd5e1',
@@ -235,9 +236,9 @@
       id: 'mahi',
       name: 'Golden Mahi-Mahi',
       rarity: 'Rare',
-      minKg: 10.0,
-      maxKg: 44.0,
-      pricePerKg: 30,
+      minKg: 9.0,
+      maxKg: 40.0,
+      pricePerKg: 8.0,
       difficulty: 0.56,
       zone: 'deep',
       color: '#facc15',
@@ -248,9 +249,9 @@
       id: 'lionfish',
       name: 'Crimson Lionfish',
       rarity: 'Rare',
-      minKg: 4.0,
-      maxKg: 16.0,
-      pricePerKg: 45,
+      minKg: 3.5,
+      maxKg: 14.0,
+      pricePerKg: 13.5,
       difficulty: 0.52,
       zone: 'pier',
       color: '#ef4444',
@@ -261,9 +262,9 @@
       id: 'lobster',
       name: 'Royal Blue Lobster',
       rarity: 'Rare',
-      minKg: 3.0,
-      maxKg: 14.5,
-      pricePerKg: 58,
+      minKg: 2.5,
+      maxKg: 12.0,
+      pricePerKg: 17.0,
       difficulty: 0.50,
       zone: 'shore',
       color: '#2563eb',
@@ -274,9 +275,9 @@
       id: 'tuna',
       name: 'Bluefin Tuna',
       rarity: 'Epic',
-      minKg: 45.0,
-      maxKg: 240.0,
-      pricePerKg: 24,
+      minKg: 40.0,
+      maxKg: 220.0,
+      pricePerKg: 6.5,
       difficulty: 0.66,
       zone: 'deep',
       color: '#1d4ed8',
@@ -287,22 +288,22 @@
       id: 'swordfish',
       name: 'Atlantic Swordfish',
       rarity: 'Epic',
-      minKg: 55.0,
-      maxKg: 290.0,
-      pricePerKg: 26,
+      minKg: 50.0,
+      maxKg: 270.0,
+      pricePerKg: 7.2,
       difficulty: 0.70,
       zone: 'deep',
       color: '#475569',
       accent: '#38bdf8',
-      desc: 'Armed with a sleek bill and fierce side-to-side dashes.'
+      desc: 'Armed with a sleek bill and fierce up-and-down dashes.'
     },
     {
       id: 'manta',
       name: 'Giant Manta Ray',
       rarity: 'Epic',
-      minKg: 80.0,
-      maxKg: 420.0,
-      pricePerKg: 22,
+      minKg: 75.0,
+      maxKg: 400.0,
+      pricePerKg: 6.2,
       difficulty: 0.64,
       zone: 'deep',
       color: '#1e293b',
@@ -313,9 +314,9 @@
       id: 'hammerhead',
       name: 'Hammerhead Shark',
       rarity: 'Legendary',
-      minKg: 140.0,
-      maxKg: 680.0,
-      pricePerKg: 28,
+      minKg: 130.0,
+      maxKg: 650.0,
+      pricePerKg: 8.5,
       difficulty: 0.78,
       zone: 'deep',
       color: '#64748b',
@@ -326,9 +327,9 @@
       id: 'oarfish',
       name: 'Imperial Oarfish',
       rarity: 'Legendary',
-      minKg: 110.0,
-      maxKg: 520.0,
-      pricePerKg: 35,
+      minKg: 100.0,
+      maxKg: 490.0,
+      pricePerKg: 10.5,
       difficulty: 0.76,
       zone: 'pier',
       color: '#e2e8f0',
@@ -339,9 +340,9 @@
       id: 'great_white',
       name: 'Great White Shark',
       rarity: 'Legendary',
-      minKg: 320.0,
-      maxKg: 1250.0,
-      pricePerKg: 25,
+      minKg: 300.0,
+      maxKg: 1200.0,
+      pricePerKg: 8.0,
       difficulty: 0.84,
       zone: 'deep',
       color: '#475569',
@@ -352,9 +353,9 @@
       id: 'whale_shark',
       name: 'Starlight Whale Shark',
       rarity: 'Mythic',
-      minKg: 950.0,
+      minKg: 900.0,
       maxKg: 3400.0,
-      pricePerKg: 24,
+      pricePerKg: 8.5,
       difficulty: 0.90,
       zone: 'deep',
       color: '#0f172a',
@@ -365,9 +366,9 @@
       id: 'leviathan',
       name: 'Golden Leviathan Koi',
       rarity: 'Mythic',
-      minKg: 600.0,
-      maxKg: 2400.0,
-      pricePerKg: 36,
+      minKg: 580.0,
+      maxKg: 2300.0,
+      pricePerKg: 12.5,
       difficulty: 0.93,
       zone: 'deep',
       color: '#fbbf24',
@@ -377,12 +378,12 @@
   ];
 
   const RARITY_BASE_CHANCE = {
-    Common: 52,
-    Uncommon: 26,
-    Rare: 13,
-    Epic: 6,
-    Legendary: 2.4,
-    Mythic: 0.6
+    Common: 56,
+    Uncommon: 25,
+    Rare: 11.5,
+    Epic: 5.0,
+    Legendary: 2.0,
+    Mythic: 0.5
   };
 
   function getRodById(id) {
@@ -394,14 +395,13 @@
   }
 
   function calculateFishValue(fish, kg) {
-    return Math.max(5, Math.round(fish.pricePerKg * kg));
+    return Math.max(3, Math.round(fish.pricePerKg * kg));
   }
 
-  function rollCatch(rodId, zone) {
+  function rollCatch(rodId, zone, bonusLuck = 1.0) {
     const rod = getRodById(rodId);
-    const luck = rod.luck || 1.0;
+    const luck = (rod.luck || 1.0) * bonusLuck;
 
-    // Filter eligible fish by zone ('any' matches everything; 'deep' includes pier/shore fallback)
     const pool = FISH_INDEX.filter((f) => {
       if (f.zone === 'any') return true;
       if (zone === 'deep') return f.zone === 'deep' || f.zone === 'pier' || f.zone === 'shore';
@@ -413,7 +413,6 @@
       const base = RARITY_BASE_CHANCE[f.rarity] || 10;
       const order = RARITIES[f.rarity].order;
       const luckBoost = order === 1 ? 1 / Math.pow(luck, 0.35) : Math.pow(luck, (order - 1) * 0.55);
-      // Slight soft penalty if fish minimum kg already far exceeds rod maxKg
       const tooHeavyPenalty = f.minKg > rod.maxKg * 1.15 ? 0.12 : 1.0;
       return {
         fish: f,
@@ -432,9 +431,8 @@
       }
     }
 
-    // Skewed weight roll: higher luck nudges towards larger kg
     const u = Math.random();
-    const skewed = Math.pow(u, Math.max(0.55, 1.35 - (luck - 1) * 0.14));
+    const skewed = Math.pow(u, Math.max(0.55, 1.40 - (luck - 1) * 0.14));
     const rawKg = chosen.minKg + (chosen.maxKg - chosen.minKg) * skewed;
     const kg = Math.round(rawKg * 10) / 10;
 

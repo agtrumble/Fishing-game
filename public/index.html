@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>How to Fish: Sunny Beach (3D Multiplayer)</title>
+  <title>Simple Fishing (3D Multiplayer)</title>
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
@@ -49,24 +49,28 @@
     <div id="center-prompt"></div>
     <div id="bite-alert">❗ BITE! CLICK TO REEL! ❗</div>
 
-    <!-- Cast Power Meter -->
-    <div id="cast-power-wrap" class="hud-panel">
-      <div class="cast-label">Charging Cast Power...</div>
-      <div class="cast-track"><div id="cast-fill"></div></div>
+    <!-- Vertical Timing Cast Meter -->
+    <div id="cast-timing-wrap" class="hud-panel">
+      <div class="cast-label">🎯 Click on<br/>GREEN!</div>
+      <div id="cast-timing-track">
+        <div id="cast-timing-marker"></div>
+      </div>
     </div>
 
-    <!-- Fisch-Style Click/Hold Reeling Bar -->
+    <!-- Vertical Fisch-Style Up/Down Reeling Bar -->
     <div id="fisch-minigame" class="hud-panel">
       <div class="fisch-header">
-        <span class="fisch-instruction">🎣 HOLD CLICK or SPACE to move bar right — keep fish inside!</span>
+        <span class="fisch-instruction">🎣 HOLD CLICK / SPACE<br/>to move bar UP!</span>
         <span id="fisch-warning" class="fisch-warning">⚠ HEAVY CATCH!</span>
       </div>
-      <div id="fisch-track">
-        <div id="fisch-control-bar"></div>
-        <div id="fisch-fish-icon">🐟</div>
-      </div>
-      <div class="fisch-progress-track">
-        <div id="fisch-progress-fill"></div>
+      <div class="fisch-vertical-layout">
+        <div id="fisch-track">
+          <div id="fisch-control-bar"></div>
+          <div id="fisch-fish-icon">🐟</div>
+        </div>
+        <div class="fisch-progress-track">
+          <div id="fisch-progress-fill"></div>
+        </div>
       </div>
     </div>
 
@@ -75,7 +79,8 @@
 
     <!-- Bottom Center Action Buttons -->
     <div id="bottom-bar" class="hud-panel">
-      <button id="btn-cast" class="hud-btn primary">🎣 Cast / Reel</button>
+      <button id="btn-reel" class="hud-btn primary" style="display:none;">🔄 Slowly Reel In <span class="kbd">R</span></button>
+      <button id="btn-cancel-cast" class="hud-btn" style="display:none;">❌ Pull Line</button>
       <button id="btn-sell" class="hud-btn">💰 Sell Area <span class="kbd">F</span></button>
       <button id="btn-shop" class="hud-btn">🛒 Rod Shop <span class="kbd">F</span></button>
       <button id="btn-index" class="hud-btn">📖 Fish Index <span class="kbd">I</span></button>
@@ -93,11 +98,11 @@
     <!-- Bottom Right: Controls -->
     <div id="controls-hint" class="hud-panel">
       <strong>Controls:</strong><br/>
-      • <strong>WASD</strong> Move · <strong>Shift</strong> Sprint · <strong>Space</strong> Jump<br/>
-      • <strong>C</strong> Lock Trackpad/Mouse Look · or <strong>Q/E</strong> · <strong>Right-Drag</strong><br/>
-      • <strong>Hold Left-Click</strong> (or Cast btn) near water to Cast<br/>
-      • <strong>Hold Click/Space</strong> in Reel Bar to catch!<br/>
-      • Walk to <strong>Market</strong> or <strong>Shop</strong> + press <strong>F</strong>
+      • <strong>WASD</strong> Walk · <strong>Shift</strong> Run · <strong>Space</strong> Jump<br/>
+      • <strong>Click Water</strong> to aim &amp; start cast bar, click on <strong>Green</strong>!<br/>
+      • Hold <strong>R</strong> (or Reel btn) to slowly reel in while walking<br/>
+      • Hold <strong>Click/Space</strong> in Reel Bar to catch!<br/>
+      • <strong>C</strong> Lock Trackpad Look · <strong>Q/E</strong> or <strong>Right-Drag</strong>
     </div>
   </div>
 
@@ -105,11 +110,11 @@
   <div id="modal-start" class="modal-backdrop open">
     <div class="modal-card compact">
       <div class="modal-head">
-        <h2>🏖️ How to Fish: Sunny Beach</h2>
+        <h2>🎣 Simple Fishing</h2>
       </div>
       <div class="modal-body">
         <p style="margin-top:0;color:#cbd5e1;font-size:13.5px;line-height:1.5;">
-          Pure 3D beach fishing—no guns, just rods, waves, a Fisch-style click-bar minigame, rod upgrades, Fish Index, and live <strong>$</strong> &amp; <strong>kg</strong> leaderboards!
+          Pure 3D beach fishing—aim into sparkling ripple spots, nail the green cast bar, walk while reeling, unlock the Fish Index, and top the <strong>$</strong> &amp; <strong>kg</strong> leaderboards!
         </p>
         <div class="form-group">
           <label for="input-name">Fisherman Name</label>

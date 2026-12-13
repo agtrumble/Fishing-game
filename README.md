@@ -1,6 +1,6 @@
-# How to Fish: Sunny Beach (3D Multiplayer)
+# Simple Fishing (3D Multiplayer)
 
-A 3D multiplayer beach fishing game inspired by *How to Fish* (all fishing, no guns!) featuring a *Fisch*-style click/hold reeling bar minigame, a 3D Rod Shop, a Selling Area, a full Fish Index, live Money (`$`) and Biggest Fish (`kg`) leaderboards, **Netlify Server** WebSocket support, and **Chromebook** optimizations.
+A 3D multiplayer beach fishing game inspired by *How to Fish* (all fishing, no guns!) featuring click-to-aim water casting with a vertical green-zone timing bar, Fortnite-style ripple boosted fishing spots, a vertical *Fisch*-style reeling bar minigame, sand footprints, glowing rare catch celebrations, slow reel-in while walking, a 3D Rod Shop, Selling Area, Fish Index, and live Money (`$`) + Biggest Fish (`kg`) leaderboards.
 
 ## Features
 

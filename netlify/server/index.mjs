@@ -12,5 +12,5 @@ const server = createFishingServer({
 
 const port = process.env.PORT || 3000;
 server.listen(port, () => {
-  console.log(`Netlify Fishing Server listening on port ${port}`);
+  console.log(`Simple Fishing Netlify Server listening on port ${port}`);
 });
