@@ -823,6 +823,68 @@ html, body {
   font-size: 13px;
 }
 
+.shop-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+/* Dedicated Full-Screen Banned Page */
+#banned-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: radial-gradient(circle at top, #450a0a 0%, #090d16 70%);
+}
+#banned-screen.open {
+  display: flex;
+}
+.banned-card {
+  width: min(520px, 95vw);
+  background: rgba(15, 23, 42, 0.94);
+  border: 2px solid #ef4444;
+  border-radius: 20px;
+  padding: 28px 26px;
+  box-shadow: 0 24px 80px rgba(239, 68, 68, 0.35);
+  text-align: center;
+}
+.banned-card h1 {
+  margin: 0 0 8px 0;
+  font-size: 30px;
+  color: #fca5a5;
+}
+.banned-reason {
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin: 12px 0 18px 0;
+  color: #fecaca;
+  font-size: 14px;
+}
+.appeal-status {
+  margin-top: 12px;
+  font-size: 13.5px;
+  font-weight: 700;
+  min-height: 20px;
+}
+
+.ban-card {
+  width: 100%;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
 @media (max-width: 760px) {
   #leaderboard-panel { width: 220px; }
   #chat-box { width: 230px; }

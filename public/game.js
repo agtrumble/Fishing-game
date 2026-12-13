@@ -2,12 +2,18 @@
   const {
     RARITIES,
     QUICK_CHATS,
+    HATS,
+    ACCESSORIES,
     OUTFITS,
+    OWNER_TEXTURES,
     RODS,
     FISH_INDEX,
     getRodById,
     getFishById,
     getOutfitById,
+    getHatById,
+    getAccessoryById,
+    getWeightDifficulty,
     calculateFishValue,
     rollCatch
   } = window.GameData;
@@ -24,23 +30,42 @@
   } = window.BeachWorld;
 
   // =============================================
-  // SETTINGS & AUDIO
+  // SETTINGS, CLIENT TOKEN & AUDIO / MUSIC
   // =============================================
   const isChromebook = /CrOS/i.test(navigator.userAgent || '') || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
   const SETTINGS_KEY = 'simple_fishing_settings_v1';
+  const TOKEN_KEY = 'simple_fishing_device_token_v1';
+  const BANNED_FLAG_KEY = 'simple_fishing_banned_v1';
+
+  function getClientToken() {
+    try {
+      let tok = localStorage.getItem(TOKEN_KEY);
+      if (!tok) {
+        tok = 'sf_' + Math.random().toString(36).slice(2, 12) + '_' + Date.now().toString(36);
+        localStorage.setItem(TOKEN_KEY, tok);
+      }
+      return tok;
+    } catch (_) {
+      return 'sf_session_' + Math.random().toString(36).slice(2, 12);
+    }
+  }
+  const clientToken = getClientToken();
 
   function loadSettings() {
-    try {
-      const raw = localStorage.getItem(SETTINGS_KEY);
-      if (raw) return JSON.parse(raw);
-    } catch (_) {}
-    return {
+    const defaults = {
       quality: isChromebook ? 'fast' : 'high',
       sound: true,
+      music: true,
+      timeOfDay: 'day',
       sensitivity: 1.0,
       footprints: true,
       bubbles: true
     };
+    try {
+      const raw = localStorage.getItem(SETTINGS_KEY);
+      if (raw) return Object.assign(defaults, JSON.parse(raw));
+    } catch (_) {}
+    return defaults;
   }
   const settings = loadSettings();
   function saveSettings() {
@@ -49,7 +74,7 @@
 
   let audioCtx = null;
   function ensureAudio() {
-    if (!settings.sound) return;
+    if (!settings.sound && !settings.music) return;
     if (!audioCtx) {
       const Ctx = window.AudioContext || window.webkitAudioContext;
       if (Ctx) audioCtx = new Ctx();
@@ -57,6 +82,7 @@
     if (audioCtx && audioCtx.state === 'suspended') {
       audioCtx.resume().catch(() => {});
     }
+    syncMusicState();
   }
 
   function playTone(freq, dur, type = 'sine', gainVal = 0.12, slideTo = null) {
@@ -77,6 +103,56 @@
     osc.stop(now + dur);
   }
 
+  // Calming Beach Ambient Music Loop
+  const CALM_NOTES = [261.63, 329.63, 392.00, 493.88, 392.00, 329.63, 293.66, 392.00, 440.00, 523.25, 440.00, 329.63];
+  let musicTimer = null;
+  let musicStep = 0;
+
+  function playCalmNote() {
+    if (!settings.music || !audioCtx || audioCtx.state !== 'running' || isBanned) return;
+    const now = audioCtx.currentTime;
+    const freq = CALM_NOTES[musicStep % CALM_NOTES.length];
+    musicStep++;
+
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.032, now + 0.35);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 2.2);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + 2.3);
+
+    if (musicStep % 4 === 1) {
+      const pad = audioCtx.createOscillator();
+      const padGain = audioCtx.createGain();
+      pad.type = 'triangle';
+      pad.frequency.setValueAtTime(freq * 0.5, now);
+      padGain.gain.setValueAtTime(0.0001, now);
+      padGain.gain.linearRampToValueAtTime(0.018, now + 0.6);
+      padGain.gain.exponentialRampToValueAtTime(0.0006, now + 3.4);
+      pad.connect(padGain);
+      padGain.connect(audioCtx.destination);
+      pad.start(now);
+      pad.stop(now + 3.5);
+    }
+  }
+
+  function syncMusicState() {
+    if (settings.music && !isBanned && audioCtx) {
+      if (!musicTimer) {
+        playCalmNote();
+        musicTimer = setInterval(playCalmNote, 1350);
+      }
+    } else if (musicTimer) {
+      clearInterval(musicTimer);
+      musicTimer = null;
+    }
+  }
+
   const SFX = {
     castGood: () => {
       playTone(440, 0.12, 'triangle', 0.14, 780);
@@ -85,6 +161,7 @@
     castMed: () => playTone(320, 0.18, 'triangle', 0.13, 500),
     castBad: () => playTone(220, 0.22, 'sawtooth', 0.08, 140),
     splash: () => playTone(180, 0.25, 'sine', 0.16, 75),
+    bounce: () => playTone(260, 0.22, 'sine', 0.16, 640),
     bite: () => {
       playTone(660, 0.1, 'square', 0.1);
       setTimeout(() => playTone(880, 0.14, 'square', 0.1), 90);
@@ -121,6 +198,12 @@
       pantsColor: '#1e3a8a',
       ownedOutfits: ['beach_starter'],
       equippedOutfitId: 'beach_starter',
+      ownedHats: ['bucket'],
+      equippedHatId: 'bucket',
+      ownedAccessories: ['none'],
+      equippedAccessoryId: 'none',
+      ownerTexture: 'none',
+      luckBonus: 1.0,
       money: 0,
       ownedRods: ['driftwood'],
       equippedRodId: 'driftwood',
@@ -164,20 +247,31 @@
   function saveProfile(syncToServer = true) {
     if (!profile.ownedOutfits) profile.ownedOutfits = ['beach_starter'];
     if (!profile.equippedOutfitId) profile.equippedOutfitId = 'beach_starter';
+    if (!profile.ownedHats) profile.ownedHats = ['bucket'];
+    if (!profile.equippedHatId) profile.equippedHatId = 'bucket';
+    if (!profile.ownedAccessories) profile.ownedAccessories = ['none'];
+    if (!profile.equippedAccessoryId) profile.equippedAccessoryId = 'none';
+    if (typeof profile.luckBonus !== 'number') profile.luckBonus = 1.0;
+
     accountsMap[profile.name.toLowerCase()] = profile;
     try {
       localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accountsMap));
       localStorage.setItem(LAST_NAME_KEY, profile.name);
     } catch (_) {}
-    if (syncToServer && isOnline) {
+    if (syncToServer && isOnline && !isBanned) {
       sendNet({
         type: 'save_sync',
         profileData: {
           money: profile.money,
+          luckBonus: profile.luckBonus,
           ownedRods: profile.ownedRods.filter((r) => !getRodById(r).ownerOnly),
           equippedRodId: getRodById(profile.equippedRodId).ownerOnly ? 'driftwood' : profile.equippedRodId,
           ownedOutfits: profile.ownedOutfits.filter((o) => !getOutfitById(o).ownerOnly),
           equippedOutfitId: getOutfitById(profile.equippedOutfitId).ownerOnly ? 'beach_starter' : profile.equippedOutfitId,
+          ownedHats: profile.ownedHats,
+          equippedHatId: profile.equippedHatId,
+          ownedAccessories: profile.ownedAccessories,
+          equippedAccessoryId: profile.equippedAccessoryId,
           shirtColor: profile.shirtColor,
           hatColor: profile.hatColor,
           pantsColor: profile.pantsColor,
@@ -217,6 +311,16 @@
         if (!profile.ownedOutfits.includes(o) && !getOutfitById(o).ownerOnly) profile.ownedOutfits.push(o);
       }
     }
+    if (Array.isArray(srv.ownedHats)) {
+      for (const h of srv.ownedHats) {
+        if (!profile.ownedHats.includes(h)) profile.ownedHats.push(h);
+      }
+    }
+    if (Array.isArray(srv.ownedAccessories)) {
+      for (const a of srv.ownedAccessories) {
+        if (!profile.ownedAccessories.includes(a)) profile.ownedAccessories.push(a);
+      }
+    }
     if (srv.indexStats && typeof srv.indexStats === 'object') {
       for (const [fid, st] of Object.entries(srv.indexStats)) {
         const cur = profile.indexStats[fid] || { count: 0, bestKg: 0 };
@@ -234,6 +338,15 @@
     }
     if (srv.equippedOutfitId && profile.ownedOutfits.includes(srv.equippedOutfitId)) {
       profile.equippedOutfitId = srv.equippedOutfitId;
+    }
+    if (srv.equippedHatId && profile.ownedHats.includes(srv.equippedHatId)) {
+      profile.equippedHatId = srv.equippedHatId;
+    }
+    if (srv.equippedAccessoryId && profile.ownedAccessories.includes(srv.equippedAccessoryId)) {
+      profile.equippedAccessoryId = srv.equippedAccessoryId;
+    }
+    if (typeof srv.luckBonus === 'number') {
+      profile.luckBonus = srv.luckBonus;
     }
     applyProfileVisuals();
     saveProfile(false);
@@ -263,6 +376,15 @@
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 300);
   const world = createBeachWorld(scene);
+
+  function applyTimeOfDay(tod) {
+    settings.timeOfDay = tod || 'day';
+    saveSettings();
+    world.setTimeOfDay(settings.timeOfDay);
+    const sel = document.getElementById('set-time-select');
+    if (sel) sel.value = settings.timeOfDay;
+  }
+  applyTimeOfDay(settings.timeOfDay);
 
   function applyQualityMode(mode) {
     settings.quality = mode;
@@ -299,9 +421,13 @@
   let localBubbleTimer = 0;
 
   function applyProfileVisuals() {
+    localAvatar.setOwnerTexture(isOwner ? (profile.ownerTexture || 'none') : 'none');
     localAvatar.setOutfit(profile.shirtColor, profile.hatColor, profile.pantsColor);
+    localAvatar.setHat(profile.equippedHatId || 'bucket');
+    localAvatar.setAccessory(profile.equippedAccessoryId || 'none');
     localAvatar.setRodStyle(getRodById(profile.equippedRodId));
   }
+  applyProfileVisuals();
 
   const playerState = {
     x: 0,
@@ -350,19 +476,55 @@
   let catchPropTimer = 0;
 
   // =============================================
-  // OWNER STATE (Hidden until secret activation)
+  // OWNER & BAN STATE
   // =============================================
   let isOwner = false;
   let ownerFlying = false;
+  let showOwnerTag = true;
   let serverBans = [];
+  let isBanned = false;
+
+  function showBannedScreen(reason, appealStatus) {
+    isBanned = true;
+    syncMusicState();
+    cancelFishing();
+    closeAllModals();
+    try {
+      localStorage.setItem(BANNED_FLAG_KEY, JSON.stringify({ reason, appealStatus }));
+    } catch (_) {}
+    document.getElementById('ban-reason-text').textContent = reason || 'You are banned from Simple Fishing.';
+    const btn = document.getElementById('ban-appeal-btn');
+    const st = document.getElementById('ban-appeal-status');
+    if (appealStatus === 'pending') {
+      btn.disabled = true;
+      st.style.color = '#38bdf8';
+      st.textContent = 'Appeal sent to the Owner. Waiting for review...';
+    } else if (appealStatus === 'declined') {
+      btn.disabled = false;
+      st.style.color = '#fb7185';
+      st.textContent = 'Previous appeal was declined. You may send another request.';
+    } else {
+      btn.disabled = false;
+      st.textContent = '';
+    }
+    document.getElementById('banned-screen').classList.add('open');
+  }
+
+  function hideBannedScreen() {
+    isBanned = false;
+    try { localStorage.removeItem(BANNED_FLAG_KEY); } catch (_) {}
+    document.getElementById('banned-screen').classList.remove('open');
+    syncMusicState();
+  }
 
   function setOwnerState(active) {
     isOwner = active;
     if (!active) {
       ownerFlying = false;
+      showOwnerTag = true;
+      profile.ownerTexture = 'none';
       if (getRodById(profile.equippedRodId).ownerOnly) {
         profile.equippedRodId = 'driftwood';
-        applyProfileVisuals();
       }
       if (getOutfitById(profile.equippedOutfitId).ownerOnly) {
         const starter = getOutfitById('beach_starter');
@@ -370,16 +532,18 @@
         profile.shirtColor = starter.shirtColor;
         profile.hatColor = starter.hatColor;
         profile.pantsColor = starter.pantsColor;
-        applyProfileVisuals();
       }
+      applyProfileVisuals();
     }
-    localAvatar.setOwnerCrown(active);
+    localAvatar.setOwnerCrown(active && showOwnerTag);
     localOwnerTag.updateName(profile.name, true);
-    localOwnerTag.visible = active;
+    localOwnerTag.visible = active && showOwnerTag;
     document.getElementById('btn-owner-panel').style.display = active ? 'flex' : 'none';
     document.getElementById('owner-chat-input').style.display = active ? 'block' : 'none';
     const flyBtn = document.getElementById('own-fly-btn');
     if (flyBtn) flyBtn.textContent = ownerFlying ? '🕊️ Fly: ON' : '🕊️ Fly: OFF';
+    const tagBtn = document.getElementById('own-tag-btn');
+    if (tagBtn) tagBtn.textContent = showOwnerTag ? '👑 Tag & Crown: ON' : '👑 Tag & Crown: OFF';
     refreshHud();
   }
 
@@ -429,10 +593,10 @@
   let activeLbTab = 'money';
 
   function scheduleReconnect() {
-    if (reconnectTimer || window.location.protocol === 'file:' || !started) return;
+    if (reconnectTimer || window.location.protocol === 'file:' || (!started && !isBanned)) return;
     reconnectTimer = setTimeout(() => {
       reconnectTimer = null;
-      if (!isOnline && started) connectMultiplayer();
+      if (!isOnline && (started || isBanned)) connectMultiplayer();
     }, 4000);
   }
 
@@ -468,10 +632,15 @@
       const best = getPersonalBestFish();
       ws.send(JSON.stringify({
         type: 'join',
+        clientToken,
         name: profile.name,
         shirtColor: profile.shirtColor,
         hatColor: profile.hatColor,
         pantsColor: profile.pantsColor,
+        hatId: profile.equippedHatId,
+        accessoryId: profile.equippedAccessoryId,
+        ownerTexture: isOwner ? (profile.ownerTexture || 'none') : 'none',
+        showOwnerTag,
         rodId: profile.equippedRodId,
         x: playerState.x,
         y: playerState.y,
@@ -483,10 +652,15 @@
         biggestRarity: best.bestRarity,
         profileData: {
           money: profile.money,
+          luckBonus: profile.luckBonus,
           ownedRods: profile.ownedRods.filter((r) => !getRodById(r).ownerOnly),
           equippedRodId: getRodById(profile.equippedRodId).ownerOnly ? 'driftwood' : profile.equippedRodId,
           ownedOutfits: profile.ownedOutfits.filter((o) => !getOutfitById(o).ownerOnly),
           equippedOutfitId: getOutfitById(profile.equippedOutfitId).ownerOnly ? 'beach_starter' : profile.equippedOutfitId,
+          ownedHats: profile.ownedHats,
+          equippedHatId: profile.equippedHatId,
+          ownedAccessories: profile.ownedAccessories,
+          equippedAccessoryId: profile.equippedAccessoryId,
           shirtColor: profile.shirtColor,
           hatColor: profile.hatColor,
           pantsColor: profile.pantsColor,
@@ -634,6 +808,14 @@
           saveProfile(true);
           refreshHud();
           showCenterToast(`Unlocked ${rod.name}!`, 'Mythic', true);
+        } else if (msg.kind === 'luck') {
+          profile.luckBonus = Math.max(0.25, Math.min(20, Number(msg.luckBonus) || 1));
+          saveProfile(true);
+          showCenterToast(
+            profile.luckBonus === 1 ? 'Luck reset to 1.0x!' : `Luck boosted to ${profile.luckBonus.toFixed(2)}x!`,
+            profile.luckBonus > 1 ? 'Legendary' : 'Common',
+            profile.luckBonus > 1
+          );
         }
         break;
       case 'screen_banner':
@@ -643,21 +825,50 @@
         alert(msg.reason || 'Disconnected from server.');
         window.location.reload();
         break;
+      case 'banned':
+        showBannedScreen(msg.reason, msg.appealStatus);
+        break;
+      case 'appeal_sent': {
+        const btn = document.getElementById('ban-appeal-btn');
+        const st = document.getElementById('ban-appeal-status');
+        btn.disabled = true;
+        st.style.color = '#38bdf8';
+        st.textContent = 'Appeal sent to the Owner. Waiting for review...';
+        break;
+      }
+      case 'appeal_declined': {
+        const btn = document.getElementById('ban-appeal-btn');
+        const st = document.getElementById('ban-appeal-status');
+        btn.disabled = false;
+        st.style.color = '#fb7185';
+        st.textContent = 'Your appeal was declined by the Owner. You can try again.';
+        break;
+      }
+      case 'unbanned':
+        hideBannedScreen();
+        showCenterToast('You have been unbanned! Welcome back to the beach!', 'Rare', true);
+        started = false;
+        document.getElementById('modal-start').classList.add('open');
+        break;
     }
   }
 
   function upsertRemotePlayer(p) {
     let rp = remotePlayers.get(p.id);
     if (!rp) {
+      const showTag = Boolean(p.isOwner && p.showOwnerTag !== false);
       const avatar = createFishermanModel({
         shirtColor: p.shirtColor,
         hatColor: p.hatColor,
         pantsColor: p.pantsColor || '#1e3a8a'
       });
       avatar.setRodStyle(getRodById(p.rodId));
-      avatar.setOwnerCrown(Boolean(p.isOwner));
+      avatar.setOwnerTexture(p.isOwner ? (p.ownerTexture || 'none') : 'none');
+      avatar.setHat(p.hatId || 'bucket');
+      avatar.setAccessory(p.accessoryId || 'none');
+      avatar.setOwnerCrown(showTag);
 
-      const nameSprite = createNameSprite(p.name || 'Angler', Boolean(p.isOwner));
+      const nameSprite = createNameSprite(p.name || 'Angler', showTag);
       nameSprite.position.set(0, 2.95, 0);
       avatar.root.add(nameSprite);
 
@@ -711,9 +922,13 @@
         rp.rodId = p.rodId;
         rp.avatar.setRodStyle(getRodById(p.rodId));
       }
+      const showTag = Boolean(p.isOwner && p.showOwnerTag !== false);
+      rp.avatar.setOwnerTexture(p.isOwner ? (p.ownerTexture || 'none') : 'none');
       rp.avatar.setOutfit(p.shirtColor, p.hatColor, p.pantsColor);
-      rp.avatar.setOwnerCrown(Boolean(p.isOwner));
-      rp.nameSprite.updateName(rp.name, Boolean(p.isOwner));
+      rp.avatar.setHat(p.hatId || 'bucket');
+      rp.avatar.setAccessory(p.accessoryId || 'none');
+      rp.avatar.setOwnerCrown(showTag);
+      rp.nameSprite.updateName(rp.name, showTag);
     }
   }
 
@@ -781,9 +996,9 @@
 
     keys[e.code] = true;
 
-    // Secret trigger: Hold Backspace and type ooo000 (NO hints anywhere)
+    // Secret trigger
     const activeTag = document.activeElement?.tagName;
-    if (keys['Backspace'] && activeTag !== 'INPUT' && activeTag !== 'TEXTAREA' && started) {
+    if (keys['Backspace'] && activeTag !== 'INPUT' && activeTag !== 'TEXTAREA' && started && !isBanned) {
       if (e.code === 'Backspace') e.preventDefault();
       if (e.key && e.key.length === 1) {
         secretComboBuf = (secretComboBuf + e.key.toLowerCase()).slice(-6);
@@ -792,7 +1007,7 @@
           if (isOwner) {
             openOwnerPanel();
           } else if (isOnline) {
-            sendNet({ type: 'claim_owner', code: 'ooo000' });
+            sendNet({ type: 'claim_owner', code: 'ooo000', clientToken });
           } else {
             setOwnerState(true);
             openOwnerPanel();
@@ -804,7 +1019,7 @@
       secretComboBuf = '';
     }
 
-    if (!started || activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
+    if (!started || isBanned || activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
 
     if (e.code === 'Enter' && isOwner && !isModalOpen()) {
       e.preventDefault();
@@ -1068,7 +1283,7 @@
     fishing.activeSpotIndex = boost ? boost.spotIndex : null;
 
     const castLuck = fishing.castQuality === 'good' ? 1.2 : 1.0;
-    const totalLuck = (boost ? boost.luckMult : 1.0) * castLuck;
+    const totalLuck = (boost ? boost.luckMult : 1.0) * castLuck * (profile.luckBonus || 1.0);
     const roll = rollCatch(rod.id, zone, totalLuck);
 
     fishing.hookedRoll = roll;
@@ -1197,7 +1412,8 @@
   function updateFischMinigame(dt) {
     const rod = getRodById(profile.equippedRodId);
     const roll = fishing.hookedRoll;
-    const diff = roll.fish.difficulty;
+    const weightDiff = getWeightDifficulty(roll.kg);
+    const diff = weightDiff * 0.72 + roll.fish.difficulty * 0.28;
 
     const accel = fishing.holdingInput ? 2.65 : -2.15;
     fishing.barVel += accel * dt;
@@ -1388,7 +1604,7 @@
   }
 
   function refreshHud() {
-    document.getElementById('hud-name').textContent = (isOwner ? '👑 ' : '') + profile.name;
+    document.getElementById('hud-name').textContent = (isOwner && showOwnerTag ? '👑 ' : '') + profile.name;
     document.getElementById('hud-money').textContent = `$${profile.money.toLocaleString()}`;
     document.getElementById('hud-rod').textContent = getRodById(profile.equippedRodId).name;
     document.getElementById('hud-bucket').textContent = profile.bucket.length;
@@ -1506,70 +1722,172 @@
     document.getElementById('modal-shop').classList.add('open');
   }
 
+  let activeCosmeticTab = 'hats';
+
   function openOutfitShop() {
     closeAllModals();
     refreshHud();
     const grid = document.getElementById('outfit-grid');
     grid.innerHTML = '';
 
-    for (const outfit of OUTFITS) {
-      if (outfit.ownerOnly && !isOwner) continue;
-      const owned = profile.ownedOutfits.includes(outfit.id) || (outfit.ownerOnly && isOwner);
-      const equipped = profile.equippedOutfitId === outfit.id;
-      const canAfford = profile.money >= outfit.price;
+    document.querySelectorAll('.tab-btn[data-cosmetic]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.cosmetic === activeCosmeticTab);
+    });
 
-      const card = document.createElement('div');
-      card.className = 'item-card' + (equipped ? ' equipped' : '');
-      card.innerHTML = `
-        <div style="display:flex;justify-content:space-between;align-items:center;">
-          <strong style="font-size:15px;">${outfit.name}</strong>
-          <div style="display:flex;gap:4px;">
-            <span style="width:14px;height:14px;border-radius:50%;background:${outfit.shirtColor};border:1px solid #fff;"></span>
-            <span style="width:14px;height:14px;border-radius:50%;background:${outfit.hatColor};border:1px solid #fff;"></span>
-            <span style="width:14px;height:14px;border-radius:50%;background:${outfit.pantsColor};border:1px solid #fff;"></span>
-          </div>
-        </div>
-        <div style="font-size:12px;color:#94a3b8;">${outfit.desc}</div>
-      `;
+    if (activeCosmeticTab === 'hats') {
+      for (const hat of HATS) {
+        const owned = profile.ownedHats.includes(hat.id);
+        const equipped = profile.equippedHatId === hat.id;
+        const canAfford = profile.money >= hat.price;
 
-      const btn = document.createElement('button');
-      btn.className = 'btn-action ' + (equipped ? 'muted' : owned ? 'blue' : 'green');
-      if (equipped) {
-        btn.textContent = '✓ Equipped';
-        btn.disabled = true;
-      } else if (owned) {
-        btn.textContent = 'Equip Outfit';
-        btn.onclick = () => {
-          profile.equippedOutfitId = outfit.id;
-          profile.shirtColor = outfit.shirtColor;
-          profile.hatColor = outfit.hatColor;
-          profile.pantsColor = outfit.pantsColor;
-          applyProfileVisuals();
-          saveProfile(true);
-          openOutfitShop();
-        };
-      } else {
-        btn.textContent = `Buy — $${outfit.price.toLocaleString()}`;
-        btn.disabled = !canAfford;
-        btn.onclick = () => {
-          if (profile.money < outfit.price) return;
-          profile.money -= outfit.price;
-          profile.ownedOutfits.push(outfit.id);
-          profile.equippedOutfitId = outfit.id;
-          profile.shirtColor = outfit.shirtColor;
-          profile.hatColor = outfit.hatColor;
-          profile.pantsColor = outfit.pantsColor;
-          applyProfileVisuals();
-          SFX.cash();
-          saveProfile(true);
-          refreshHud();
-          if (isOnline) sendNet({ type: 'sync_money', money: profile.money });
-          else updateLocalLeaderboards();
-          openOutfitShop();
-        };
+        const card = document.createElement('div');
+        card.className = 'item-card' + (equipped ? ' equipped' : '');
+        card.innerHTML = `
+          <strong style="font-size:15px;">👒 ${hat.name}</strong>
+          <div style="font-size:12px;color:#94a3b8;">${hat.desc}</div>
+        `;
+
+        const btn = document.createElement('button');
+        btn.className = 'btn-action ' + (equipped ? 'muted' : owned ? 'blue' : 'green');
+        if (equipped) {
+          btn.textContent = '✓ Equipped';
+          btn.disabled = true;
+        } else if (owned) {
+          btn.textContent = 'Equip Hat';
+          btn.onclick = () => {
+            profile.equippedHatId = hat.id;
+            applyProfileVisuals();
+            saveProfile(true);
+            openOutfitShop();
+          };
+        } else {
+          btn.textContent = `Buy — $${hat.price.toLocaleString()}`;
+          btn.disabled = !canAfford;
+          btn.onclick = () => {
+            if (profile.money < hat.price) return;
+            profile.money -= hat.price;
+            profile.ownedHats.push(hat.id);
+            profile.equippedHatId = hat.id;
+            applyProfileVisuals();
+            SFX.cash();
+            saveProfile(true);
+            refreshHud();
+            if (isOnline) sendNet({ type: 'sync_money', money: profile.money });
+            else updateLocalLeaderboards();
+            openOutfitShop();
+          };
+        }
+        card.appendChild(btn);
+        grid.appendChild(card);
       }
-      card.appendChild(btn);
-      grid.appendChild(card);
+    } else if (activeCosmeticTab === 'accessories') {
+      for (const acc of ACCESSORIES) {
+        const owned = profile.ownedAccessories.includes(acc.id);
+        const equipped = profile.equippedAccessoryId === acc.id;
+        const canAfford = profile.money >= acc.price;
+
+        const card = document.createElement('div');
+        card.className = 'item-card' + (equipped ? ' equipped' : '');
+        card.innerHTML = `
+          <strong style="font-size:15px;">🕶️ ${acc.name}</strong>
+          <div style="font-size:12px;color:#94a3b8;">${acc.desc}</div>
+        `;
+
+        const btn = document.createElement('button');
+        btn.className = 'btn-action ' + (equipped ? 'muted' : owned ? 'blue' : 'green');
+        if (equipped) {
+          btn.textContent = '✓ Equipped';
+          btn.disabled = true;
+        } else if (owned) {
+          btn.textContent = 'Equip Accessory';
+          btn.onclick = () => {
+            profile.equippedAccessoryId = acc.id;
+            applyProfileVisuals();
+            saveProfile(true);
+            openOutfitShop();
+          };
+        } else {
+          btn.textContent = `Buy — $${acc.price.toLocaleString()}`;
+          btn.disabled = !canAfford;
+          btn.onclick = () => {
+            if (profile.money < acc.price) return;
+            profile.money -= acc.price;
+            profile.ownedAccessories.push(acc.id);
+            profile.equippedAccessoryId = acc.id;
+            applyProfileVisuals();
+            SFX.cash();
+            saveProfile(true);
+            refreshHud();
+            if (isOnline) sendNet({ type: 'sync_money', money: profile.money });
+            else updateLocalLeaderboards();
+            openOutfitShop();
+          };
+        }
+        card.appendChild(btn);
+        grid.appendChild(card);
+      }
+    } else {
+      for (const outfit of OUTFITS) {
+        if (outfit.ownerOnly && !isOwner) continue;
+        const owned = profile.ownedOutfits.includes(outfit.id) || (outfit.ownerOnly && isOwner);
+        const equipped = profile.equippedOutfitId === outfit.id;
+        const canAfford = profile.money >= outfit.price;
+
+        const card = document.createElement('div');
+        card.className = 'item-card' + (equipped ? ' equipped' : '');
+        card.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <strong style="font-size:15px;">${outfit.name}</strong>
+            <div style="display:flex;gap:4px;">
+              <span style="width:14px;height:14px;border-radius:50%;background:${outfit.shirtColor};border:1px solid #fff;"></span>
+              <span style="width:14px;height:14px;border-radius:50%;background:${outfit.hatColor};border:1px solid #fff;"></span>
+              <span style="width:14px;height:14px;border-radius:50%;background:${outfit.pantsColor};border:1px solid #fff;"></span>
+            </div>
+          </div>
+          <div style="font-size:12px;color:#94a3b8;">${outfit.desc}</div>
+        `;
+
+        const btn = document.createElement('button');
+        btn.className = 'btn-action ' + (equipped ? 'muted' : owned ? 'blue' : 'green');
+        if (equipped) {
+          btn.textContent = '✓ Equipped';
+          btn.disabled = true;
+        } else if (owned) {
+          btn.textContent = 'Equip Outfit';
+          btn.onclick = () => {
+            profile.ownerTexture = 'none';
+            profile.equippedOutfitId = outfit.id;
+            profile.shirtColor = outfit.shirtColor;
+            profile.hatColor = outfit.hatColor;
+            profile.pantsColor = outfit.pantsColor;
+            applyProfileVisuals();
+            saveProfile(true);
+            openOutfitShop();
+          };
+        } else {
+          btn.textContent = `Buy — $${outfit.price.toLocaleString()}`;
+          btn.disabled = !canAfford;
+          btn.onclick = () => {
+            if (profile.money < outfit.price) return;
+            profile.money -= outfit.price;
+            profile.ownerTexture = 'none';
+            profile.ownedOutfits.push(outfit.id);
+            profile.equippedOutfitId = outfit.id;
+            profile.shirtColor = outfit.shirtColor;
+            profile.hatColor = outfit.hatColor;
+            profile.pantsColor = outfit.pantsColor;
+            applyProfileVisuals();
+            SFX.cash();
+            saveProfile(true);
+            refreshHud();
+            if (isOnline) sendNet({ type: 'sync_money', money: profile.money });
+            else updateLocalLeaderboards();
+            openOutfitShop();
+          };
+        }
+        card.appendChild(btn);
+        grid.appendChild(card);
+      }
     }
 
     document.getElementById('modal-outfits').classList.add('open');
@@ -1689,6 +2007,9 @@
     document.getElementById('set-quality-btn').textContent = settings.quality === 'fast' ? 'Fast (Chromebook)' : 'High (PEAK Water)';
     document.getElementById('set-sound-btn').textContent = settings.sound ? 'On' : 'Off';
     document.getElementById('set-sound-btn').className = 'btn-action ' + (settings.sound ? 'green' : 'muted');
+    document.getElementById('set-music-btn').textContent = settings.music ? 'On' : 'Off';
+    document.getElementById('set-music-btn').className = 'btn-action ' + (settings.music ? 'green' : 'muted');
+    document.getElementById('set-time-select').value = settings.timeOfDay || 'day';
     document.getElementById('set-sens').value = settings.sensitivity;
     document.getElementById('set-footprints-btn').textContent = settings.footprints ? 'On' : 'Off';
     document.getElementById('set-footprints-btn').className = 'btn-action ' + (settings.footprints ? 'green' : 'muted');
@@ -1734,11 +2055,51 @@
       return;
     }
     serverBans.forEach((b) => {
-      const btn = document.createElement('button');
-      btn.className = 'btn-action muted';
-      btn.textContent = `${b} ✕`;
-      btn.onclick = () => sendNet({ type: 'owner_action', action: 'unban', name: b });
-      el.appendChild(btn);
+      const card = document.createElement('div');
+      card.className = 'ban-card';
+      const statusText = b.appealStatus === 'pending'
+        ? '🟡 APPEAL PENDING'
+        : b.appealStatus === 'declined'
+          ? '🔴 DECLINED'
+          : '⚪ NO APPEAL';
+
+      const top = document.createElement('div');
+      top.style.display = 'flex';
+      top.style.justifyContent = 'space-between';
+      top.style.alignItems = 'center';
+      top.innerHTML = `<strong>${escapeHtml(b.name || 'Player')}</strong><span style="font-size:11px;font-weight:800;">${statusText}</span>`;
+      card.appendChild(top);
+
+      if (b.appealText) {
+        const msgEl = document.createElement('div');
+        msgEl.style.fontSize = '12px';
+        msgEl.style.color = '#e2e8f0';
+        msgEl.textContent = `"${b.appealText}"`;
+        card.appendChild(msgEl);
+      }
+
+      const actions = document.createElement('div');
+      actions.style.display = 'flex';
+      actions.style.gap = '6px';
+
+      const unbanBtn = document.createElement('button');
+      unbanBtn.className = 'btn-action green';
+      unbanBtn.textContent = '✅ Unban';
+      unbanBtn.onclick = () => sendNet({ type: 'owner_action', action: 'unban_record', banId: b.id });
+      actions.appendChild(unbanBtn);
+
+      if (b.appealStatus === 'pending') {
+        const decBtn = document.createElement('button');
+        decBtn.className = 'btn-action';
+        decBtn.style.background = '#dc2626';
+        decBtn.style.color = '#fff';
+        decBtn.textContent = '❌ Decline';
+        decBtn.onclick = () => sendNet({ type: 'owner_action', action: 'decline_appeal', banId: b.id });
+        actions.appendChild(decBtn);
+      }
+
+      card.appendChild(actions);
+      el.appendChild(card);
     });
   }
 
@@ -1765,6 +2126,18 @@
         rodSel.appendChild(o);
       });
     }
+    const texSel = document.getElementById('own-tex-select');
+    if (texSel && texSel.options.length === 0) {
+      OWNER_TEXTURES.forEach((t) => {
+        const o = document.createElement('option');
+        o.value = t.id;
+        o.textContent = t.name;
+        texSel.appendChild(o);
+      });
+    }
+    if (texSel) texSel.value = profile.ownerTexture || 'none';
+    const tagBtn = document.getElementById('own-tag-btn');
+    if (tagBtn) tagBtn.textContent = showOwnerTag ? '👑 Tag & Crown: ON' : '👑 Tag & Crown: OFF';
     renderBansList();
     document.getElementById('modal-owner').classList.add('open');
   }
@@ -1811,10 +2184,15 @@
       const best = getPersonalBestFish();
       sendNet({
         type: 'join',
+        clientToken,
         name: profile.name,
         shirtColor: profile.shirtColor,
         hatColor: profile.hatColor,
         pantsColor: profile.pantsColor,
+        hatId: profile.equippedHatId,
+        accessoryId: profile.equippedAccessoryId,
+        ownerTexture: isOwner ? (profile.ownerTexture || 'none') : 'none',
+        showOwnerTag,
         rodId: profile.equippedRodId,
         x: playerState.x,
         y: playerState.y,
@@ -1827,6 +2205,24 @@
       });
     }
   };
+
+  document.getElementById('ban-appeal-btn').onclick = () => {
+    const input = document.getElementById('ban-appeal-input');
+    const message = input.value.trim() || 'Please unban me!';
+    if (isOnline) {
+      sendNet({ type: 'appeal_request', message });
+    } else {
+      connectMultiplayer();
+      document.getElementById('ban-appeal-status').textContent = 'Connecting to server... click Request Unban again in a moment.';
+    }
+  };
+
+  document.querySelectorAll('.tab-btn[data-cosmetic]').forEach((btn) => {
+    btn.onclick = () => {
+      activeCosmeticTab = btn.dataset.cosmetic;
+      openOutfitShop();
+    };
+  });
 
   document.querySelectorAll('.close-btn[data-close]').forEach((btn) => {
     btn.onclick = () => document.getElementById(btn.dataset.close).classList.remove('open');
@@ -1862,6 +2258,16 @@
     saveSettings();
     openSettings();
   };
+  document.getElementById('set-music-btn').onclick = () => {
+    settings.music = !settings.music;
+    saveSettings();
+    if (settings.music) ensureAudio();
+    else syncMusicState();
+    openSettings();
+  };
+  document.getElementById('set-time-select').onchange = (e) => {
+    applyTimeOfDay(e.target.value);
+  };
   document.getElementById('set-sens').oninput = (e) => {
     settings.sensitivity = Number(e.target.value) || 1.0;
     saveSettings();
@@ -1888,6 +2294,14 @@
     ownerFlying = !ownerFlying;
     document.getElementById('own-fly-btn').textContent = ownerFlying ? '🕊️ Fly: ON' : '🕊️ Fly: OFF';
   };
+  document.getElementById('own-tag-btn').onclick = () => {
+    if (!isOwner) return;
+    showOwnerTag = !showOwnerTag;
+    localAvatar.setOwnerCrown(isOwner && showOwnerTag);
+    localOwnerTag.visible = isOwner && showOwnerTag;
+    document.getElementById('own-tag-btn').textContent = showOwnerTag ? '👑 Tag & Crown: ON' : '👑 Tag & Crown: OFF';
+    refreshHud();
+  };
   document.getElementById('own-rod-btn').onclick = () => {
     if (!isOwner) return;
     if (!profile.ownedRods.includes('owner_rod')) profile.ownedRods.push('owner_rod');
@@ -1897,10 +2311,37 @@
   };
   document.getElementById('own-apply-colors').onclick = () => {
     if (!isOwner) return;
+    profile.ownerTexture = 'none';
+    const texSel = document.getElementById('own-tex-select');
+    if (texSel) texSel.value = 'none';
     profile.shirtColor = document.getElementById('own-col-shirt').value;
     profile.hatColor = document.getElementById('own-col-hat').value;
     profile.pantsColor = document.getElementById('own-col-pants').value;
     applyProfileVisuals();
+  };
+  document.getElementById('own-apply-tex').onclick = () => {
+    if (!isOwner) return;
+    profile.ownerTexture = document.getElementById('own-tex-select').value || 'none';
+    applyProfileVisuals();
+  };
+  document.getElementById('own-give-luck').onclick = () => {
+    if (!isOwner) return;
+    const targetId = document.getElementById('own-target').value;
+    const luckBonus = Math.max(0.25, Math.min(20, Number(document.getElementById('own-luck-val').value) || 5));
+    if (isOnline) {
+      sendNet({ type: 'owner_action', action: 'set_luck', targetId, luckBonus });
+    } else {
+      handleServerMessage({ type: 'owner_grant', kind: 'luck', luckBonus });
+    }
+  };
+  document.getElementById('own-reset-luck').onclick = () => {
+    if (!isOwner) return;
+    const targetId = document.getElementById('own-target').value;
+    if (isOnline) {
+      sendNet({ type: 'owner_action', action: 'set_luck', targetId, luckBonus: 1 });
+    } else {
+      handleServerMessage({ type: 'owner_grant', kind: 'luck', luckBonus: 1 });
+    }
   };
   document.getElementById('own-stepdown-btn').onclick = () => {
     if (!isOwner) return;
@@ -2111,14 +2552,26 @@
         const nextX = Math.max(-52, Math.min(52, playerState.x + worldDX * speed * dt));
         const nextZ = Math.max(-32.5, Math.min(40, playerState.z + worldDZ * speed * dt));
 
-        const allowed = isOnPier(nextX, nextZ) || nextZ >= 4.4;
+        const col = world.resolveCollisions(nextX, playerState.y, nextZ);
+        const cx = Math.max(-52, Math.min(52, col.x));
+        const cz = Math.max(-32.5, Math.min(40, col.z));
+
+        const allowed = isOnPier(cx, cz) || cz >= 4.4;
         if (allowed) {
-          playerState.x = nextX;
-          playerState.z = nextZ;
-        } else if (isOnPier(playerState.x, nextZ) || nextZ >= 4.4) {
-          playerState.z = nextZ;
-        } else if (isOnPier(nextX, playerState.z) || playerState.z >= 4.4) {
-          playerState.x = nextX;
+          playerState.x = cx;
+          playerState.z = cz;
+        } else {
+          const colZ = world.resolveCollisions(playerState.x, playerState.y, nextZ);
+          if (isOnPier(colZ.x, colZ.z) || colZ.z >= 4.4) {
+            playerState.x = colZ.x;
+            playerState.z = colZ.z;
+          } else {
+            const colX = world.resolveCollisions(nextX, playerState.y, playerState.z);
+            if (isOnPier(colX.x, colX.z) || colX.z >= 4.4) {
+              playerState.x = colX.x;
+              playerState.z = colX.z;
+            }
+          }
         }
 
         const movedStep = Math.hypot(playerState.x - prevX, playerState.z - prevZ);
@@ -2154,7 +2607,12 @@
       const groundY = getGroundHeight(playerState.x, playerState.z);
       playerState.vy -= 21 * dt;
       playerState.y += playerState.vy * dt;
-      if (playerState.y <= groundY) {
+
+      if (world.checkUmbrellaBounce(playerState.x, playerState.y, playerState.z, playerState.vy)) {
+        playerState.vy = 17.5;
+        playerState.onGround = false;
+        SFX.bounce();
+      } else if (playerState.y <= groundY) {
         playerState.y = groundY;
         playerState.vy = 0;
         playerState.onGround = true;
@@ -2274,7 +2732,7 @@
       if (catchPropTimer <= 0) catchFishVisual.group.visible = false;
     }
 
-    if (started && isOnline) {
+    if (started && isOnline && !isBanned) {
       netSyncTimer += dt;
       if (netSyncTimer >= 0.05) {
         netSyncTimer = 0;
@@ -2286,6 +2744,10 @@
           rotY: Math.round(playerState.rotY * 100) / 100,
           state: playerState.animState,
           flying: ownerFlying,
+          showOwnerTag,
+          ownerTexture: isOwner ? (profile.ownerTexture || 'none') : 'none',
+          hatId: profile.equippedHatId,
+          accessoryId: profile.equippedAccessoryId,
           rodId: profile.equippedRodId,
           shirtColor: profile.shirtColor,
           hatColor: profile.hatColor,
@@ -2309,6 +2771,16 @@
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
   });
+
+  // Restore banned screen immediately if banned on this device
+  try {
+    const rawBan = localStorage.getItem(BANNED_FLAG_KEY);
+    if (rawBan) {
+      const info = JSON.parse(rawBan);
+      showBannedScreen(info.reason, info.appealStatus);
+      connectMultiplayer();
+    }
+  } catch (_) {}
 
   refreshHud();
   updateLocalLeaderboards();

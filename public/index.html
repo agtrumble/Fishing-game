@@ -89,7 +89,7 @@
       <button id="btn-cancel-cast" class="hud-btn" style="display:none;">❌ Pull Line</button>
       <button id="btn-sell" class="hud-btn">💰 Sell <span class="kbd">F</span></button>
       <button id="btn-shop" class="hud-btn">🛒 Rods <span class="kbd">F</span></button>
-      <button id="btn-outfits" class="hud-btn">👕 Outfits</button>
+      <button id="btn-outfits" class="hud-btn">🛍️ Items</button>
       <button id="btn-index" class="hud-btn">📖 Index <span class="kbd">I</span></button>
       <button id="btn-look" class="hud-btn" title="Trackpad / Mouse Look Lock [C]">🎥 Look <span class="kbd">C</span></button>
       <button id="btn-settings" class="hud-btn">⚙️ Settings</button>
@@ -152,17 +152,22 @@
     </div>
   </div>
 
-  <!-- Outfit Shop Modal -->
+  <!-- Cosmetic Item Shop Modal (Hats, Accessories, Outfits) -->
   <div id="modal-outfits" class="modal-backdrop">
     <div class="modal-card">
       <div class="modal-head">
-        <h2>👕 Beach Outfit Shop</h2>
+        <h2>🛍️ Beach Cosmetic Item Shop</h2>
         <button class="close-btn" data-close="modal-outfits">✕</button>
       </div>
       <div class="modal-body">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-          <span style="color:#cbd5e1;font-size:13px;">Customize your fisherman's look for everyone on the beach!</span>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:10px;flex-wrap:wrap;">
+          <span style="color:#cbd5e1;font-size:13px;">Buy Hats, Accessories &amp; Outfits visible to everyone!</span>
           <span style="font-weight:800;color:var(--green);font-size:18px;">Cash: <span id="outfit-cash">$0</span></span>
+        </div>
+        <div class="shop-tabs">
+          <button class="tab-btn active" data-cosmetic="hats">👒 Hats</button>
+          <button class="tab-btn" data-cosmetic="accessories">🕶️ Accessories</button>
+          <button class="tab-btn" data-cosmetic="outfits">👕 Outfits</button>
         </div>
         <div id="outfit-grid" class="grid-cards"></div>
       </div>
@@ -228,6 +233,25 @@
         </div>
         <div class="setting-row">
           <div>
+            <strong>Calming Music</strong>
+            <div style="font-size:11.5px;color:var(--muted);">Relaxing beach ambient melody</div>
+          </div>
+          <button id="set-music-btn" class="btn-action green">On</button>
+        </div>
+        <div class="setting-row">
+          <div>
+            <strong>Time of Day</strong>
+            <div style="font-size:11.5px;color:var(--muted);">Client-sided sky, ocean &amp; lighting</div>
+          </div>
+          <select id="set-time-select" class="select-input">
+            <option value="morning">🌅 Morning</option>
+            <option value="day">☀️ Day</option>
+            <option value="evening">🌇 Evening</option>
+            <option value="midnight">🌙 Midnight</option>
+          </select>
+        </div>
+        <div class="setting-row">
+          <div>
             <strong>Camera Sensitivity</strong>
             <div style="font-size:11.5px;color:var(--muted);">Look Lock / drag speed</div>
           </div>
@@ -270,15 +294,21 @@
           <strong>Self Powers &amp; Exclusive Gear</strong>
           <div class="owner-row">
             <button id="own-fly-btn" class="btn-action blue">🕊️ Fly: OFF</button>
+            <button id="own-tag-btn" class="btn-action">👑 Tag &amp; Crown: ON</button>
             <button id="own-rod-btn" class="btn-action">🔱 Equip Owner Rod</button>
             <button id="own-stepdown-btn" class="btn-action muted" style="background:#ef4444;color:#fff;">🚪 Take Off Owner</button>
           </div>
           <div class="owner-row" style="margin-top:10px;">
-            <span style="font-size:12px;color:#cbd5e1;">Owner Colors:</span>
+            <span style="font-size:12px;color:#cbd5e1;">Custom Colors:</span>
             <label style="font-size:12px;">Shirt <input id="own-col-shirt" type="color" value="#7c3aed" /></label>
             <label style="font-size:12px;">Hat <input id="own-col-hat" type="color" value="#fbbf24" /></label>
             <label style="font-size:12px;">Pants <input id="own-col-pants" type="color" value="#0f172a" /></label>
-            <button id="own-apply-colors" class="btn-action green">Apply</button>
+            <button id="own-apply-colors" class="btn-action green">Apply Colors</button>
+          </div>
+          <div class="owner-row" style="margin-top:8px;">
+            <span style="font-size:12px;color:#cbd5e1;">Special Texture:</span>
+            <select id="own-tex-select" class="select-input"></select>
+            <button id="own-apply-tex" class="btn-action blue">Apply Texture</button>
           </div>
         </div>
 
@@ -303,6 +333,12 @@
             <select id="own-rod-id" class="select-input"></select>
             <button id="own-give-rod" class="btn-action">Give Rod</button>
           </div>
+          <div class="owner-row">
+            <label style="font-size:12px;color:#cbd5e1;">Luck Multiplier:</label>
+            <input id="own-luck-val" class="text-input" style="width:95px;" type="number" step="0.5" min="0.25" max="20" value="5" />
+            <button id="own-give-luck" class="btn-action green">Set Luck</button>
+            <button id="own-reset-luck" class="btn-action muted">Reset Luck (1x)</button>
+          </div>
         </div>
 
         <div class="owner-section">
@@ -314,10 +350,29 @@
         </div>
 
         <div class="owner-section">
-          <strong>Banned Players</strong>
+          <strong>Banned Players &amp; Unban Requests</strong>
           <div id="own-bans-list" class="owner-row" style="font-size:12.5px;color:#cbd5e1;">None</div>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Dedicated Banned Screen Page -->
+  <div id="banned-screen">
+    <div class="banned-card">
+      <h1>🚫 YOU ARE BANNED</h1>
+      <p style="color:#cbd5e1;font-size:14px;margin:4px 0;">
+        Access to Simple Fishing has been restricted for this device &amp; account.
+      </p>
+      <div id="ban-reason-text" class="banned-reason">Banned by the server owner.</div>
+      <div class="form-group" style="text-align:left;">
+        <label for="ban-appeal-input">Unban Request Message</label>
+        <input id="ban-appeal-input" class="text-input" type="text" maxlength="180" placeholder="Explain why you should be unbanned..." />
+      </div>
+      <button id="ban-appeal-btn" class="btn-action blue" style="width:100%;padding:12px;font-size:15px;">
+        📩 Request Unban
+      </button>
+      <div id="ban-appeal-status" class="appeal-status"></div>
     </div>
   </div>
 
