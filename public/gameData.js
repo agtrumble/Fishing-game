@@ -14,11 +14,104 @@
     Mythic:    { color: '#fb7185', bg: 'rgba(251,113,133,0.24)', order: 6, weightMult: 1.65 }
   };
 
-  // Control: bar height fraction (0.28 = 28% of vertical track)
-  // Resilience: 0..1 reduces fish darting speed & jitter
-  // Luck: multiplies rare/heavy roll odds
-  // LureSpeed: reduces bite wait time
-  // MaxKg: max fish weight the line can hold
+  const QUICK_CHATS = [
+    'Hi',
+    'I gtg',
+    'brb',
+    'bye',
+    'wsg',
+    'yo',
+    'nice catch',
+    'over here!',
+    'follow me!'
+  ];
+
+  const OUTFITS = [
+    {
+      id: 'beach_starter',
+      name: 'Sunset Beach Hoodie',
+      price: 0,
+      shirtColor: '#f59e0b',
+      hatColor: '#fde047',
+      pantsColor: '#1e3a8a',
+      desc: 'Classic sunny boardwalk fisherman fit.'
+    },
+    {
+      id: 'lifeguard',
+      name: 'Baywatch Lifeguard',
+      price: 45,
+      shirtColor: '#ef4444',
+      hatColor: '#ffffff',
+      pantsColor: '#b91c1c',
+      desc: 'Bright rescue red so everyone spots you on the pier.'
+    },
+    {
+      id: 'surfer_neon',
+      name: 'Neon Wave Surfer',
+      price: 110,
+      shirtColor: '#06b6d4',
+      hatColor: '#4ade80',
+      pantsColor: '#0f172a',
+      desc: 'Electric cyan and lime coastal drip.'
+    },
+    {
+      id: 'captain',
+      name: 'Harbor Captain',
+      price: 260,
+      shirtColor: '#1e3a8a',
+      hatColor: '#f8fafc',
+      pantsColor: '#334155',
+      desc: 'Crisp navy blazer and crisp white skipper hat.'
+    },
+    {
+      id: 'tropical',
+      name: 'Tropical Flamingo',
+      price: 600,
+      shirtColor: '#ec4899',
+      hatColor: '#fbbf24',
+      pantsColor: '#0d9488',
+      desc: 'Vibrant island colors made for catching rare Mahi-Mahi.'
+    },
+    {
+      id: 'abyss_diver',
+      name: 'Deep Sea Diver',
+      price: 1350,
+      shirtColor: '#0f172a',
+      hatColor: '#38bdf8',
+      pantsColor: '#1e293b',
+      desc: 'Sleek midnight suit with glowing aqua accents.'
+    },
+    {
+      id: 'golden_angler',
+      name: 'Golden Angler',
+      price: 3500,
+      shirtColor: '#eab308',
+      hatColor: '#fef08a',
+      pantsColor: '#78350f',
+      desc: 'Solid gold prestige gear for true beach legends.'
+    },
+    {
+      id: 'owner_cosmic',
+      name: 'Celestial Crown',
+      price: 0,
+      ownerOnly: true,
+      shirtColor: '#7c3aed',
+      hatColor: '#fbbf24',
+      pantsColor: '#0f172a',
+      desc: 'Royal violet and gold.'
+    },
+    {
+      id: 'owner_inferno',
+      name: 'Inferno Sovereign',
+      price: 0,
+      ownerOnly: true,
+      shirtColor: '#dc2626',
+      hatColor: '#facc15',
+      pantsColor: '#111827',
+      desc: 'Blazing crimson and gold.'
+    }
+  ];
+
   const RODS = [
     {
       id: 'driftwood',
@@ -110,10 +203,23 @@
       color: '#06b6d4',
       tipColor: '#facc15',
       desc: 'Mythic sea-king relic. Massive bar, ultra-calm fish, 5,000 kg capacity.'
+    },
+    {
+      id: 'owner_rod',
+      name: 'Astral Sovereign Rod',
+      price: 0,
+      ownerOnly: true,
+      control: 0.90,
+      resilience: 0.98,
+      luck: 9.5,
+      lureSpeed: 3.6,
+      maxKg: 25000,
+      color: '#a855f7',
+      tipColor: '#fde047',
+      desc: 'Unmatched control, luck, and 25,000 kg strength.'
     }
   ];
 
-  // Tighter, balanced economy: early shore catches earn $3-$15 so $100+ feels rewarding!
   const FISH_INDEX = [
     {
       id: 'sardine',
@@ -394,6 +500,10 @@
     return FISH_INDEX.find((f) => f.id === id) || FISH_INDEX[0];
   }
 
+  function getOutfitById(id) {
+    return OUTFITS.find((o) => o.id === id) || OUTFITS[0];
+  }
+
   function calculateFishValue(fish, kg) {
     return Math.max(3, Math.round(fish.pricePerKg * kg));
   }
@@ -446,10 +556,13 @@
 
   return {
     RARITIES,
+    QUICK_CHATS,
+    OUTFITS,
     RODS,
     FISH_INDEX,
     getRodById,
     getFishById,
+    getOutfitById,
     calculateFishValue,
     rollCatch
   };

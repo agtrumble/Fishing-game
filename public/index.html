@@ -49,6 +49,12 @@
     <div id="center-prompt"></div>
     <div id="bite-alert">❗ BITE! CLICK TO REEL! ❗</div>
 
+    <!-- Screen-Wide Broadcast Banner -->
+    <div id="screen-banner">
+      <div class="sb-from" id="sb-from"></div>
+      <div class="sb-text" id="sb-text"></div>
+    </div>
+
     <!-- Vertical Timing Cast Meter -->
     <div id="cast-timing-wrap" class="hud-panel">
       <div class="cast-label">🎯 Click on<br/>GREEN!</div>
@@ -81,18 +87,20 @@
     <div id="bottom-bar" class="hud-panel">
       <button id="btn-reel" class="hud-btn primary" style="display:none;">🔄 Slowly Reel In <span class="kbd">R</span></button>
       <button id="btn-cancel-cast" class="hud-btn" style="display:none;">❌ Pull Line</button>
-      <button id="btn-sell" class="hud-btn">💰 Sell Area <span class="kbd">F</span></button>
-      <button id="btn-shop" class="hud-btn">🛒 Rod Shop <span class="kbd">F</span></button>
-      <button id="btn-index" class="hud-btn">📖 Fish Index <span class="kbd">I</span></button>
+      <button id="btn-sell" class="hud-btn">💰 Sell <span class="kbd">F</span></button>
+      <button id="btn-shop" class="hud-btn">🛒 Rods <span class="kbd">F</span></button>
+      <button id="btn-outfits" class="hud-btn">👕 Outfits</button>
+      <button id="btn-index" class="hud-btn">📖 Index <span class="kbd">I</span></button>
       <button id="btn-look" class="hud-btn" title="Trackpad / Mouse Look Lock [C]">🎥 Look <span class="kbd">C</span></button>
-      <button id="btn-quality" class="hud-btn" title="Toggle Chromebook Fast / High Graphics">⚙️ Quality</button>
-      <button id="btn-customize" class="hud-btn">🧢 Outfit</button>
+      <button id="btn-settings" class="hud-btn">⚙️ Settings</button>
+      <button id="btn-owner-panel" class="hud-btn" style="display:none;border-color:#facc15;color:#fde047;">👑 Owner</button>
     </div>
 
-    <!-- Bottom Left: Multiplayer Chat -->
+    <!-- Bottom Left: Quick Chat Only (Owner free chat hidden unless unlocked) -->
     <div id="chat-box" class="hud-panel">
       <div id="chat-messages"></div>
-      <input id="chat-input" type="text" maxlength="160" placeholder="Press Enter to chat..." />
+      <div id="quick-chat-grid" class="quick-chat-grid"></div>
+      <input id="owner-chat-input" type="text" maxlength="160" placeholder="Custom chat (Enter)..." />
     </div>
 
     <!-- Bottom Right: Controls -->
@@ -106,7 +114,7 @@
     </div>
   </div>
 
-  <!-- Start / Character Customizer Modal -->
+  <!-- Start / Profile Modal -->
   <div id="modal-start" class="modal-backdrop open">
     <div class="modal-card compact">
       <div class="modal-head">
@@ -114,19 +122,11 @@
       </div>
       <div class="modal-body">
         <p style="margin-top:0;color:#cbd5e1;font-size:13.5px;line-height:1.5;">
-          Pure 3D beach fishing—aim into sparkling ripple spots, nail the green cast bar, walk while reeling, unlock the Fish Index, and top the <strong>$</strong> &amp; <strong>kg</strong> leaderboards!
+          Aim into sparkling ripple spots, nail the green cast bar, walk while reeling, buy cool outfits &amp; rods, unlock the Fish Index, and top the <strong>$</strong> &amp; <strong>kg</strong> leaderboards!
         </p>
         <div class="form-group">
-          <label for="input-name">Fisherman Name</label>
+          <label for="input-name">Account / Fisherman Name (syncs your progress)</label>
           <input id="input-name" class="text-input" type="text" maxlength="18" placeholder="Captain Bob" />
-        </div>
-        <div class="form-group">
-          <label>Hoodie / Shirt Color</label>
-          <div id="swatches-shirt" class="swatch-row"></div>
-        </div>
-        <div class="form-group">
-          <label>Bucket Hat Color</label>
-          <div id="swatches-hat" class="swatch-row"></div>
         </div>
         <button id="btn-play" class="btn-action green" style="width:100%;padding:12px;font-size:16px;margin-top:6px;">
           🌊 Hit the Beach!
@@ -144,10 +144,27 @@
       </div>
       <div class="modal-body">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-          <span style="color:#cbd5e1;font-size:13px;">Higher <strong>Control</strong> = wider bar · Higher <strong>Resilience</strong> = calmer fish</span>
+          <span style="color:#cbd5e1;font-size:13px;">Higher <strong>Control</strong> = taller bar · Higher <strong>Resilience</strong> = calmer fish</span>
           <span style="font-weight:800;color:var(--green);font-size:18px;">Cash: <span id="shop-cash">$0</span></span>
         </div>
         <div id="shop-grid" class="grid-cards"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Outfit Shop Modal -->
+  <div id="modal-outfits" class="modal-backdrop">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>👕 Beach Outfit Shop</h2>
+        <button class="close-btn" data-close="modal-outfits">✕</button>
+      </div>
+      <div class="modal-body">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+          <span style="color:#cbd5e1;font-size:13px;">Customize your fisherman's look for everyone on the beach!</span>
+          <span style="font-weight:800;color:var(--green);font-size:18px;">Cash: <span id="outfit-cash">$0</span></span>
+        </div>
+        <div id="outfit-grid" class="grid-cards"></div>
       </div>
     </div>
   </div>
@@ -183,6 +200,123 @@
       </div>
       <div class="modal-body">
         <div id="index-grid" class="grid-cards"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="modal-settings" class="modal-backdrop">
+    <div class="modal-card compact">
+      <div class="modal-head">
+        <h2>⚙️ Settings</h2>
+        <button class="close-btn" data-close="modal-settings">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="setting-row">
+          <div>
+            <strong>Graphics &amp; Water</strong>
+            <div style="font-size:11.5px;color:var(--muted);">High = Peak GLSL water · Fast = Chromebook FPS</div>
+          </div>
+          <button id="set-quality-btn" class="btn-action blue">High</button>
+        </div>
+        <div class="setting-row">
+          <div>
+            <strong>Sound Effects</strong>
+            <div style="font-size:11.5px;color:var(--muted);">Splashes, bites, and catch fanfare</div>
+          </div>
+          <button id="set-sound-btn" class="btn-action green">On</button>
+        </div>
+        <div class="setting-row">
+          <div>
+            <strong>Camera Sensitivity</strong>
+            <div style="font-size:11.5px;color:var(--muted);">Look Lock / drag speed</div>
+          </div>
+          <input id="set-sens" type="range" min="0.4" max="2.2" step="0.1" value="1.0" />
+        </div>
+        <div class="setting-row">
+          <div>
+            <strong>Sand Footprints</strong>
+            <div style="font-size:11.5px;color:var(--muted);">Leave marks when walking on sand</div>
+          </div>
+          <button id="set-footprints-btn" class="btn-action green">On</button>
+        </div>
+        <div class="setting-row">
+          <div>
+            <strong>3D Chat Bubbles</strong>
+            <div style="font-size:11.5px;color:var(--muted);">Show bubbles above players</div>
+          </div>
+          <button id="set-bubbles-btn" class="btn-action green">On</button>
+        </div>
+        <div class="setting-row">
+          <div>
+            <strong>Account Name Switch / Sync</strong>
+            <div style="font-size:11.5px;color:var(--muted);">Switch name &amp; sync saved progress</div>
+          </div>
+          <button id="set-switch-acct" class="btn-action muted">Switch</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hidden Owner Panel Modal -->
+  <div id="modal-owner" class="modal-backdrop">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>👑 Owner Panel</h2>
+        <button class="close-btn" data-close="modal-owner">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="owner-section">
+          <strong>Self Powers &amp; Exclusive Gear</strong>
+          <div class="owner-row">
+            <button id="own-fly-btn" class="btn-action blue">🕊️ Fly: OFF</button>
+            <button id="own-rod-btn" class="btn-action">🔱 Equip Owner Rod</button>
+            <button id="own-stepdown-btn" class="btn-action muted" style="background:#ef4444;color:#fff;">🚪 Take Off Owner</button>
+          </div>
+          <div class="owner-row" style="margin-top:10px;">
+            <span style="font-size:12px;color:#cbd5e1;">Owner Colors:</span>
+            <label style="font-size:12px;">Shirt <input id="own-col-shirt" type="color" value="#7c3aed" /></label>
+            <label style="font-size:12px;">Hat <input id="own-col-hat" type="color" value="#fbbf24" /></label>
+            <label style="font-size:12px;">Pants <input id="own-col-pants" type="color" value="#0f172a" /></label>
+            <button id="own-apply-colors" class="btn-action green">Apply</button>
+          </div>
+        </div>
+
+        <div class="owner-section">
+          <strong>Target Player Actions</strong>
+          <div class="owner-row">
+            <label style="font-size:12.5px;">Target:</label>
+            <select id="own-target" class="select-input"></select>
+            <button id="own-kick" class="btn-action" style="background:#f97316;color:#fff;">Kick</button>
+            <button id="own-ban" class="btn-action" style="background:#dc2626;color:#fff;">Ban</button>
+          </div>
+          <div class="owner-row">
+            <input id="own-money-amt" class="text-input" style="width:140px;" type="number" min="1" value="500" />
+            <button id="own-give-money" class="btn-action green">Give Money ($)</button>
+          </div>
+          <div class="owner-row">
+            <select id="own-fish-id" class="select-input"></select>
+            <input id="own-fish-kg" class="text-input" style="width:100px;" type="number" step="0.1" min="0.1" value="50" />
+            <button id="own-give-fish" class="btn-action blue">Give Fish (kg)</button>
+          </div>
+          <div class="owner-row">
+            <select id="own-rod-id" class="select-input"></select>
+            <button id="own-give-rod" class="btn-action">Give Rod</button>
+          </div>
+        </div>
+
+        <div class="owner-section">
+          <strong>Display Message Across Screen</strong>
+          <div class="owner-row">
+            <input id="own-screen-text" class="text-input" style="flex:1;" type="text" maxlength="140" placeholder="Announcement message..." />
+            <button id="own-send-screen" class="btn-action green">Send to Screen</button>
+          </div>
+        </div>
+
+        <div class="owner-section">
+          <strong>Banned Players</strong>
+          <div id="own-bans-list" class="owner-row" style="font-size:12.5px;color:#cbd5e1;">None</div>
+        </div>
       </div>
     </div>
   </div>

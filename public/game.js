@@ -1,20 +1,55 @@
 (function () {
-  const { RARITIES, RODS, FISH_INDEX, getRodById, getFishById, rollCatch } = window.GameData;
+  const {
+    RARITIES,
+    QUICK_CHATS,
+    OUTFITS,
+    RODS,
+    FISH_INDEX,
+    getRodById,
+    getFishById,
+    getOutfitById,
+    calculateFishValue,
+    rollCatch
+  } = window.GameData;
+
   const {
     createBeachWorld,
     createFishermanModel,
     createFishMesh,
     createNameSprite,
+    createChatBubbleSprite,
     getGroundHeight,
     getFishingZone,
     isOnPier
   } = window.BeachWorld;
 
   // =============================================
-  // WEB AUDIO SOUND EFFECTS
+  // SETTINGS & AUDIO
   // =============================================
+  const isChromebook = /CrOS/i.test(navigator.userAgent || '') || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
+  const SETTINGS_KEY = 'simple_fishing_settings_v1';
+
+  function loadSettings() {
+    try {
+      const raw = localStorage.getItem(SETTINGS_KEY);
+      if (raw) return JSON.parse(raw);
+    } catch (_) {}
+    return {
+      quality: isChromebook ? 'fast' : 'high',
+      sound: true,
+      sensitivity: 1.0,
+      footprints: true,
+      bubbles: true
+    };
+  }
+  const settings = loadSettings();
+  function saveSettings() {
+    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (_) {}
+  }
+
   let audioCtx = null;
   function ensureAudio() {
+    if (!settings.sound) return;
     if (!audioCtx) {
       const Ctx = window.AudioContext || window.webkitAudioContext;
       if (Ctx) audioCtx = new Ctx();
@@ -25,6 +60,7 @@
   }
 
   function playTone(freq, dur, type = 'sine', gainVal = 0.12, slideTo = null) {
+    if (!settings.sound) return;
     ensureAudio();
     if (!audioCtx) return;
     const now = audioCtx.currentTime;
@@ -72,24 +108,19 @@
   };
 
   // =============================================
-  // PLAYER SAVE PROFILE
+  // ACCOUNT SAVE SYNC BY NAME (Persists Across Updates)
   // =============================================
-  const STORAGE_KEY = 'simple_fishing_save_v1';
-  const SHIRT_COLORS = ['#f59e0b', '#ef4444', '#0ea5e9', '#22c55e', '#a855f7', '#ec4899', '#334155'];
-  const HAT_COLORS = ['#fde047', '#f8fafc', '#fb923c', '#38bdf8', '#4ade80', '#f472b6', '#1e293b'];
+  const ACCOUNTS_KEY = 'simple_fishing_accounts_v1';
+  const LAST_NAME_KEY = 'simple_fishing_last_name_v1';
 
-  function loadProfile() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === 'object') return parsed;
-      }
-    } catch (_) {}
+  function defaultProfile(name) {
     return {
-      name: 'Angler' + Math.floor(100 + Math.random() * 900),
-      shirtColor: SHIRT_COLORS[0],
-      hatColor: HAT_COLORS[0],
+      name: name || 'Angler' + Math.floor(100 + Math.random() * 900),
+      shirtColor: '#f59e0b',
+      hatColor: '#fde047',
+      pantsColor: '#1e3a8a',
+      ownedOutfits: ['beach_starter'],
+      equippedOutfitId: 'beach_starter',
       money: 0,
       ownedRods: ['driftwood'],
       equippedRodId: 'driftwood',
@@ -98,11 +129,115 @@
     };
   }
 
-  const profile = loadProfile();
-  function saveProfile() {
+  function loadAccountsMap() {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
+      const raw = localStorage.getItem(ACCOUNTS_KEY);
+      if (raw) return JSON.parse(raw);
     } catch (_) {}
+    // Migrate previous single-profile save if any
+    const map = {};
+    for (const oldKey of ['simple_fishing_save_v1', 'how_to_fish_beach_save_v1']) {
+      try {
+        const rawOld = localStorage.getItem(oldKey);
+        if (rawOld) {
+          const parsed = JSON.parse(rawOld);
+          if (parsed && parsed.name) {
+            const p = Object.assign(defaultProfile(parsed.name), parsed);
+            map[parsed.name.toLowerCase()] = p;
+          }
+        }
+      } catch (_) {}
+    }
+    return map;
+  }
+
+  const accountsMap = loadAccountsMap();
+  let lastName = '';
+  try { lastName = localStorage.getItem(LAST_NAME_KEY) || ''; } catch (_) {}
+  if (!lastName) {
+    const first = Object.values(accountsMap)[0];
+    lastName = first ? first.name : 'Angler' + Math.floor(100 + Math.random() * 900);
+  }
+
+  let profile = accountsMap[lastName.toLowerCase()] || defaultProfile(lastName);
+
+  function saveProfile(syncToServer = true) {
+    if (!profile.ownedOutfits) profile.ownedOutfits = ['beach_starter'];
+    if (!profile.equippedOutfitId) profile.equippedOutfitId = 'beach_starter';
+    accountsMap[profile.name.toLowerCase()] = profile;
+    try {
+      localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accountsMap));
+      localStorage.setItem(LAST_NAME_KEY, profile.name);
+    } catch (_) {}
+    if (syncToServer && isOnline) {
+      sendNet({
+        type: 'save_sync',
+        profileData: {
+          money: profile.money,
+          ownedRods: profile.ownedRods.filter((r) => !getRodById(r).ownerOnly),
+          equippedRodId: getRodById(profile.equippedRodId).ownerOnly ? 'driftwood' : profile.equippedRodId,
+          ownedOutfits: profile.ownedOutfits.filter((o) => !getOutfitById(o).ownerOnly),
+          equippedOutfitId: getOutfitById(profile.equippedOutfitId).ownerOnly ? 'beach_starter' : profile.equippedOutfitId,
+          shirtColor: profile.shirtColor,
+          hatColor: profile.hatColor,
+          pantsColor: profile.pantsColor,
+          bucket: profile.bucket,
+          indexStats: profile.indexStats
+        }
+      });
+    }
+  }
+
+  function switchAccountByName(newName) {
+    const cleaned = newName.trim().slice(0, 18) || profile.name;
+    const key = cleaned.toLowerCase();
+    if (accountsMap[key]) {
+      profile = Object.assign(defaultProfile(cleaned), accountsMap[key]);
+    } else {
+      profile = defaultProfile(cleaned);
+    }
+    profile.name = cleaned;
+    applyProfileVisuals();
+    saveProfile(false);
+    refreshHud();
+  }
+
+  function mergeServerProfile(srv) {
+    if (!srv || typeof srv !== 'object') return;
+    if (typeof srv.money === 'number' && srv.money > profile.money) {
+      profile.money = srv.money;
+    }
+    if (Array.isArray(srv.ownedRods)) {
+      for (const r of srv.ownedRods) {
+        if (!profile.ownedRods.includes(r) && !getRodById(r).ownerOnly) profile.ownedRods.push(r);
+      }
+    }
+    if (Array.isArray(srv.ownedOutfits)) {
+      for (const o of srv.ownedOutfits) {
+        if (!profile.ownedOutfits.includes(o) && !getOutfitById(o).ownerOnly) profile.ownedOutfits.push(o);
+      }
+    }
+    if (srv.indexStats && typeof srv.indexStats === 'object') {
+      for (const [fid, st] of Object.entries(srv.indexStats)) {
+        const cur = profile.indexStats[fid] || { count: 0, bestKg: 0 };
+        profile.indexStats[fid] = {
+          count: Math.max(cur.count || 0, st.count || 0),
+          bestKg: Math.max(cur.bestKg || 0, st.bestKg || 0)
+        };
+      }
+    }
+    if (Array.isArray(srv.bucket) && profile.bucket.length === 0 && srv.bucket.length > 0) {
+      profile.bucket = srv.bucket;
+    }
+    if (srv.equippedRodId && profile.ownedRods.includes(srv.equippedRodId)) {
+      profile.equippedRodId = srv.equippedRodId;
+    }
+    if (srv.equippedOutfitId && profile.ownedOutfits.includes(srv.equippedOutfitId)) {
+      profile.equippedOutfitId = srv.equippedOutfitId;
+    }
+    applyProfileVisuals();
+    saveProfile(false);
+    refreshHud();
   }
 
   function getPersonalBestFish() {
@@ -121,37 +256,52 @@
   }
 
   // =============================================
-  // THREE.JS SCENE & CHROMEBOOK QUALITY SETUP
+  // THREE.JS SCENE & QUALITY SETUP
   // =============================================
   const canvas = document.getElementById('game-canvas');
-  const isChromebook = /CrOS/i.test(navigator.userAgent || '') || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
-  let qualityMode = isChromebook ? 'fast' : 'high';
-
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: !isChromebook, powerPreference: 'high-performance' });
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 300);
+  const world = createBeachWorld(scene);
+
   function applyQualityMode(mode) {
-    qualityMode = mode;
+    settings.quality = mode;
+    saveSettings();
     const isFast = mode === 'fast';
     renderer.setPixelRatio(isFast ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     renderer.shadowMap.enabled = !isFast;
     if (!isFast) renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.setSize(window.innerWidth, window.innerHeight);
-    const qBtn = document.getElementById('btn-quality');
-    if (qBtn) qBtn.textContent = isFast ? '⚙️ Fast (CB)' : '⚙️ High';
+    world.setWaterQuality(mode);
+    const qBtn = document.getElementById('set-quality-btn');
+    if (qBtn) qBtn.textContent = isFast ? 'Fast (Chromebook)' : 'High (PEAK Water)';
   }
-  applyQualityMode(qualityMode);
+  applyQualityMode(settings.quality);
 
-  const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 300);
-  const world = createBeachWorld(scene);
-
-  // Local Player Model
+  // Local Player Model + Bubble + Local Nametag (only visible when Owner)
   const localAvatar = createFishermanModel({
     shirtColor: profile.shirtColor,
     hatColor: profile.hatColor,
-    pantsColor: '#1e3a8a'
+    pantsColor: profile.pantsColor
   });
   localAvatar.setRodStyle(getRodById(profile.equippedRodId));
+  const localBubble = createChatBubbleSprite();
+  localBubble.position.set(0, 3.65, 0);
+  localAvatar.root.add(localBubble);
+
+  const localOwnerTag = createNameSprite(profile.name, true);
+  localOwnerTag.position.set(0, 2.95, 0);
+  localOwnerTag.visible = false;
+  localAvatar.root.add(localOwnerTag);
+
   scene.add(localAvatar.root);
+
+  let localBubbleTimer = 0;
+
+  function applyProfileVisuals() {
+    localAvatar.setOutfit(profile.shirtColor, profile.hatColor, profile.pantsColor);
+    localAvatar.setRodStyle(getRodById(profile.equippedRodId));
+  }
 
   const playerState = {
     x: 0,
@@ -169,7 +319,7 @@
   localAvatar.root.position.set(playerState.x, playerState.y, playerState.z);
   localAvatar.root.rotation.y = playerState.rotY;
 
-  // Bobber & Fishing Line for Local Player
+  // Bobber & Line
   const bobberGroup = new THREE.Group();
   const bobTop = new THREE.Mesh(
     new THREE.SphereGeometry(0.18, 10, 10, 0, Math.PI * 2, 0, Math.PI / 2),
@@ -194,11 +344,44 @@
   lineMesh.visible = false;
   scene.add(lineMesh);
 
-  // Stylized 3D Caught Fish Mesh above player
   const catchFishVisual = createFishMesh();
   catchFishVisual.group.visible = false;
   scene.add(catchFishVisual.group);
   let catchPropTimer = 0;
+
+  // =============================================
+  // OWNER STATE (Hidden until secret activation)
+  // =============================================
+  let isOwner = false;
+  let ownerFlying = false;
+  let serverBans = [];
+
+  function setOwnerState(active) {
+    isOwner = active;
+    if (!active) {
+      ownerFlying = false;
+      if (getRodById(profile.equippedRodId).ownerOnly) {
+        profile.equippedRodId = 'driftwood';
+        applyProfileVisuals();
+      }
+      if (getOutfitById(profile.equippedOutfitId).ownerOnly) {
+        const starter = getOutfitById('beach_starter');
+        profile.equippedOutfitId = starter.id;
+        profile.shirtColor = starter.shirtColor;
+        profile.hatColor = starter.hatColor;
+        profile.pantsColor = starter.pantsColor;
+        applyProfileVisuals();
+      }
+    }
+    localAvatar.setOwnerCrown(active);
+    localOwnerTag.updateName(profile.name, true);
+    localOwnerTag.visible = active;
+    document.getElementById('btn-owner-panel').style.display = active ? 'flex' : 'none';
+    document.getElementById('owner-chat-input').style.display = active ? 'block' : 'none';
+    const flyBtn = document.getElementById('own-fly-btn');
+    if (flyBtn) flyBtn.textContent = ownerFlying ? '🕊️ Fly: ON' : '🕊️ Fly: OFF';
+    refreshHud();
+  }
 
   // =============================================
   // FISHING, WATER AIMING & VERTICAL BARS STATE
@@ -206,27 +389,24 @@
   const raycaster = new THREE.Raycaster();
   const waterPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const pointerNDC = new THREE.Vector2(0, 0);
-  let hoveredWaterSpot = null; // { x, z, boosted }
+  let hoveredWaterSpot = null;
 
   const fishing = {
-    phase: 'idle', // 'idle' | 'timing' | 'flying' | 'waiting' | 'bite' | 'reeling'
+    phase: 'idle',
     aimTarget: new THREE.Vector3(),
-    // Up-and-down timing cast bar
     timingPos: 0.5,
     timingDir: 1,
-    castQuality: 'good', // 'good' | 'medium' | 'bad'
-    // Bobber parabolic arc
+    castQuality: 'good',
     flyStart: new THREE.Vector3(),
     flyEnd: new THREE.Vector3(),
     flyTime: 0,
-    flyDur: 0.65,
+    flyDur: 0.55,
     bobberPos: new THREE.Vector3(),
     waitTimer: 0,
     biteTimer: 0,
     reelingInLine: false,
     hookedRoll: null,
     activeSpotIndex: null,
-    // Vertical Fisch reel bar mechanics (0 = bottom, 1 = top)
     barPos: 0.35,
     barVel: 0,
     barHeight: 0.28,
@@ -258,7 +438,7 @@
 
   function connectMultiplayer() {
     if (window.location.protocol === 'file:') {
-      setConnStatus(false, 'Offline Solo Mode (deploy to Netlify or run server.js)');
+      setConnStatus(false, 'Offline Solo Mode');
       updateLocalLeaderboards();
       return;
     }
@@ -291,6 +471,7 @@
         name: profile.name,
         shirtColor: profile.shirtColor,
         hatColor: profile.hatColor,
+        pantsColor: profile.pantsColor,
         rodId: profile.equippedRodId,
         x: playerState.x,
         y: playerState.y,
@@ -299,7 +480,19 @@
         money: profile.money,
         biggestKg: best.bestKg,
         biggestFishName: best.bestFishName,
-        biggestRarity: best.bestRarity
+        biggestRarity: best.bestRarity,
+        profileData: {
+          money: profile.money,
+          ownedRods: profile.ownedRods.filter((r) => !getRodById(r).ownerOnly),
+          equippedRodId: getRodById(profile.equippedRodId).ownerOnly ? 'driftwood' : profile.equippedRodId,
+          ownedOutfits: profile.ownedOutfits.filter((o) => !getOutfitById(o).ownerOnly),
+          equippedOutfitId: getOutfitById(profile.equippedOutfitId).ownerOnly ? 'beach_starter' : profile.equippedOutfitId,
+          shirtColor: profile.shirtColor,
+          hatColor: profile.hatColor,
+          pantsColor: profile.pantsColor,
+          bucket: profile.bucket,
+          indexStats: profile.indexStats
+        }
       }));
     });
 
@@ -335,6 +528,7 @@
     switch (msg.type) {
       case 'welcome':
         myNetId = msg.id;
+        if (msg.savedProfile) mergeServerProfile(msg.savedProfile);
         if (Array.isArray(msg.players)) {
           for (const p of msg.players) upsertRemotePlayer(p);
         }
@@ -347,9 +541,11 @@
         if (msg.player && msg.player.id !== myNetId) {
           upsertRemotePlayer(msg.player);
         }
+        refreshOwnerTargets();
         break;
       case 'player_leave':
         removeRemotePlayer(msg.id);
+        refreshOwnerTargets();
         break;
       case 'state':
         if (Array.isArray(msg.players)) {
@@ -367,11 +563,85 @@
         break;
       case 'chat':
         appendChat(msg);
+        if (!msg.system && settings.bubbles) {
+          if (msg.playerId === myNetId) {
+            localBubble.setBubbleText(msg.text, msg.isOwner);
+            localBubbleTimer = 4.5;
+          } else {
+            const rp = remotePlayers.get(msg.playerId);
+            if (rp) {
+              rp.bubble.setBubbleText(msg.text, msg.isOwner);
+              rp.bubbleTimer = 4.5;
+            }
+          }
+        }
         break;
       case 'player_catch':
         if (msg.playerId !== myNetId) {
           showCenterToast(`${msg.playerName} caught a ${msg.kg.toFixed(1)} kg ${msg.fishName}!`, msg.rarity, false);
         }
+        break;
+      case 'owner_status':
+        if (msg.granted) {
+          setOwnerState(true);
+          serverBans = Array.isArray(msg.bans) ? msg.bans : [];
+          openOwnerPanel();
+        } else {
+          setOwnerState(false);
+          if (msg.released) {
+            closeAllModals();
+          }
+        }
+        break;
+      case 'owner_bans':
+        serverBans = Array.isArray(msg.bans) ? msg.bans : [];
+        renderBansList();
+        break;
+      case 'owner_grant':
+        if (msg.kind === 'money') {
+          profile.money += msg.amount;
+          SFX.cash();
+          saveProfile(true);
+          refreshHud();
+          sendNet({ type: 'sync_money', money: profile.money });
+          showCenterToast(`Received $${msg.amount.toLocaleString()}!`, 'Legendary', true);
+        } else if (msg.kind === 'fish') {
+          const fish = getFishById(msg.fishId);
+          const value = calculateFishValue(fish, msg.kg);
+          profile.bucket.push({
+            uid: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            fishId: fish.id,
+            kg: msg.kg,
+            value,
+            locked: false
+          });
+          const prev = profile.indexStats[fish.id] || { count: 0, bestKg: 0 };
+          profile.indexStats[fish.id] = {
+            count: prev.count + 1,
+            bestKg: Math.max(prev.bestKg, msg.kg)
+          };
+          SFX.catchGood();
+          saveProfile(true);
+          refreshHud();
+          sendNet({ type: 'catch', fishId: fish.id, kg: msg.kg });
+          showCenterToast(`Received ${msg.kg.toFixed(1)} kg ${fish.name}!`, fish.rarity, true);
+        } else if (msg.kind === 'rod') {
+          const rod = getRodById(msg.rodId);
+          if (!profile.ownedRods.includes(rod.id)) profile.ownedRods.push(rod.id);
+          profile.equippedRodId = rod.id;
+          applyProfileVisuals();
+          SFX.catchGood();
+          saveProfile(true);
+          refreshHud();
+          showCenterToast(`Unlocked ${rod.name}!`, 'Mythic', true);
+        }
+        break;
+      case 'screen_banner':
+        showScreenBanner(msg.from, msg.text);
+        break;
+      case 'kicked':
+        alert(msg.reason || 'Disconnected from server.');
+        window.location.reload();
         break;
     }
   }
@@ -385,9 +655,16 @@
         pantsColor: p.pantsColor || '#1e3a8a'
       });
       avatar.setRodStyle(getRodById(p.rodId));
-      const nameSprite = createNameSprite(p.name || 'Angler');
+      avatar.setOwnerCrown(Boolean(p.isOwner));
+
+      const nameSprite = createNameSprite(p.name || 'Angler', Boolean(p.isOwner));
       nameSprite.position.set(0, 2.95, 0);
       avatar.root.add(nameSprite);
+
+      const bubble = createChatBubbleSprite();
+      bubble.position.set(0, 3.65, 0);
+      avatar.root.add(bubble);
+
       avatar.root.position.set(p.x || 0, p.y || 1, p.z || 15);
       scene.add(avatar.root);
 
@@ -405,7 +682,11 @@
 
       rp = {
         id: p.id,
+        name: p.name || 'Angler',
         avatar,
+        nameSprite,
+        bubble,
+        bubbleTimer: 0,
         bobber,
         line: rLine,
         targetX: p.x || 0,
@@ -419,6 +700,7 @@
       };
       remotePlayers.set(p.id, rp);
     } else {
+      rp.name = p.name || rp.name;
       rp.targetX = p.x;
       rp.targetY = p.y;
       rp.targetZ = p.z;
@@ -429,7 +711,9 @@
         rp.rodId = p.rodId;
         rp.avatar.setRodStyle(getRodById(p.rodId));
       }
-      rp.avatar.setOutfit(p.shirtColor, p.hatColor);
+      rp.avatar.setOutfit(p.shirtColor, p.hatColor, p.pantsColor);
+      rp.avatar.setOwnerCrown(Boolean(p.isOwner));
+      rp.nameSprite.updateName(rp.name, Boolean(p.isOwner));
     }
   }
 
@@ -455,7 +739,7 @@
   }
 
   // =============================================
-  // INPUT & CAMERA CONTROLS
+  // INPUT, CAMERA & SECRET OWNER TRIGGER
   // =============================================
   const keys = {};
   let camYaw = 0;
@@ -465,36 +749,68 @@
   let lastMouseX = 0;
   let lastMouseY = 0;
   let started = false;
+  let secretComboBuf = '';
 
   function isModalOpen() {
     return document.querySelectorAll('.modal-backdrop.open').length > 0;
   }
 
-  window.addEventListener('keydown', (e) => {
-    if (document.activeElement === chatInput) {
-      if (e.key === 'Enter') {
-        const txt = chatInput.value.trim();
-        if (txt) {
-          if (isOnline) sendNet({ type: 'chat', text: txt });
-          else appendChat({ sender: profile.name, text: txt });
-        }
-        chatInput.value = '';
-        chatInput.blur();
-      } else if (e.key === 'Escape') {
-        chatInput.blur();
-      }
-      return;
-    }
+  const ownerChatInput = document.getElementById('owner-chat-input');
 
-    if (e.key === 'Enter' && started && !isModalOpen()) {
-      e.preventDefault();
-      chatInput.focus();
+  window.addEventListener('keydown', (e) => {
+    if (document.activeElement === ownerChatInput) {
+      if (e.key === 'Enter') {
+        const txt = ownerChatInput.value.trim();
+        if (txt && isOwner) {
+          if (isOnline) sendNet({ type: 'chat', text: txt });
+          else {
+            appendChat({ sender: profile.name, isOwner: true, text: txt });
+            if (settings.bubbles) {
+              localBubble.setBubbleText(txt, true);
+              localBubbleTimer = 4.5;
+            }
+          }
+        }
+        ownerChatInput.value = '';
+        ownerChatInput.blur();
+      } else if (e.key === 'Escape') {
+        ownerChatInput.blur();
+      }
       return;
     }
 
     keys[e.code] = true;
 
-    if (!started) return;
+    // Secret trigger: Hold Backspace and type ooo000 (NO hints anywhere)
+    const activeTag = document.activeElement?.tagName;
+    if (keys['Backspace'] && activeTag !== 'INPUT' && activeTag !== 'TEXTAREA' && started) {
+      if (e.code === 'Backspace') e.preventDefault();
+      if (e.key && e.key.length === 1) {
+        secretComboBuf = (secretComboBuf + e.key.toLowerCase()).slice(-6);
+        if (secretComboBuf === 'ooo000') {
+          secretComboBuf = '';
+          if (isOwner) {
+            openOwnerPanel();
+          } else if (isOnline) {
+            sendNet({ type: 'claim_owner', code: 'ooo000' });
+          } else {
+            setOwnerState(true);
+            openOwnerPanel();
+          }
+        }
+      }
+      return;
+    } else if (!keys['Backspace']) {
+      secretComboBuf = '';
+    }
+
+    if (!started || activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
+
+    if (e.code === 'Enter' && isOwner && !isModalOpen()) {
+      e.preventDefault();
+      ownerChatInput.focus();
+      return;
+    }
 
     if (e.code === 'Space') {
       if (fishing.phase === 'timing') {
@@ -506,7 +822,7 @@
       } else if (fishing.phase === 'bite') {
         startReelingMinigame();
         e.preventDefault();
-      } else if (!isModalOpen() && playerState.onGround) {
+      } else if (!ownerFlying && !isModalOpen() && playerState.onGround) {
         playerState.vy = 7.4;
         playerState.onGround = false;
       }
@@ -531,6 +847,7 @@
 
   window.addEventListener('keyup', (e) => {
     keys[e.code] = false;
+    if (e.code === 'Backspace') secretComboBuf = '';
     if (e.code === 'Space') fishing.holdingInput = false;
     if (e.code === 'KeyR') fishing.reelingInLine = false;
   });
@@ -547,9 +864,7 @@
     const locked = document.pointerLockElement === canvas;
     const lookBtn = document.getElementById('btn-look');
     if (lookBtn) lookBtn.classList.toggle('primary', locked);
-    if (locked) {
-      pointerNDC.set(0, 0);
-    }
+    if (locked) pointerNDC.set(0, 0);
   });
 
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -567,9 +882,10 @@
   });
 
   window.addEventListener('mousemove', (e) => {
+    const sens = settings.sensitivity || 1.0;
     if (document.pointerLockElement === canvas && started && !isModalOpen()) {
-      camYaw -= (e.movementX || 0) * 0.0045;
-      camPitch = Math.max(0.12, Math.min(1.05, camPitch + (e.movementY || 0) * 0.004));
+      camYaw -= (e.movementX || 0) * 0.0045 * sens;
+      camPitch = Math.max(0.12, Math.min(1.05, camPitch + (e.movementY || 0) * 0.004 * sens));
       pointerNDC.set(0, 0);
       return;
     }
@@ -581,8 +897,8 @@
     const dy = e.clientY - lastMouseY;
     lastMouseX = e.clientX;
     lastMouseY = e.clientY;
-    camYaw -= dx * 0.0065;
-    camPitch = Math.max(0.12, Math.min(1.05, camPitch + dy * 0.005));
+    camYaw -= dx * 0.0065 * sens;
+    camPitch = Math.max(0.12, Math.min(1.05, camPitch + dy * 0.005 * sens));
   });
 
   window.addEventListener('mouseup', (e) => {
@@ -594,13 +910,11 @@
     camDist = Math.max(4.5, Math.min(16, camDist + e.deltaY * 0.008));
   }, { passive: true });
 
-  const fischEl = document.getElementById('fisch-minigame');
-  fischEl.addEventListener('pointerdown', (e) => {
+  document.getElementById('fisch-minigame').addEventListener('pointerdown', (e) => {
     e.stopPropagation();
     if (fishing.phase === 'reeling') fishing.holdingInput = true;
   });
-  const castWrapEl = document.getElementById('cast-timing-wrap');
-  castWrapEl.addEventListener('pointerdown', (e) => {
+  document.getElementById('cast-timing-wrap').addEventListener('pointerdown', (e) => {
     e.stopPropagation();
     if (fishing.phase === 'timing') finishTimingCast();
   });
@@ -627,7 +941,6 @@
       return;
     }
 
-    // Clamp aim point within max casting range (28m) from player
     const dx = hit.x - playerState.x;
     const dz = hit.z - playerState.z;
     const dist = Math.hypot(dx, dz);
@@ -645,22 +958,21 @@
     const boost = world.getBoostAt(hit.x, hit.z);
     hoveredWaterSpot = { x: hit.x, z: hit.z, boost };
     world.aimReticle.visible = true;
-    world.aimReticle.position.set(hit.x, 0.12, hit.z);
+    world.aimReticle.position.set(hit.x, 0.14, hit.z);
     world.aimInner.material.color.set(boost ? 0xfacc15 : 0x4ade80);
   }
 
   function handlePrimaryPress() {
     if (fishing.phase === 'idle') {
       if (!hoveredWaterSpot) {
-        showCenterToast('Click directly on the blue ocean water to aim your cast!', 'Common', false);
+        showCenterToast('Click directly on the ocean water to aim your cast!', 'Common', false);
         return;
       }
       fishing.aimTarget.set(hoveredWaterSpot.x, 0, hoveredWaterSpot.z);
       fishing.phase = 'timing';
-      fishing.timingPos = 0.1;
+      fishing.timingPos = 0.08;
       fishing.timingDir = 1;
 
-      // Turn player toward aimed water spot
       playerState.rotY = Math.atan2(
         fishing.aimTarget.x - playerState.x,
         fishing.aimTarget.z - playerState.z
@@ -685,7 +997,7 @@
 
   function finishTimingCast() {
     document.getElementById('cast-timing-wrap').style.display = 'none';
-    const p = fishing.timingPos; // 0 (bottom) .. 1 (top), green is 0.39..0.61
+    const p = fishing.timingPos;
 
     let quality = 'bad';
     let scatterMin = 5.2;
@@ -696,7 +1008,7 @@
       scatterMax = 0.65;
       SFX.castGood();
       showCenterToast('🎯 GOOD CAST! Pinpoint accuracy!', 'Uncommon', false);
-    } else if (p >= 0.18 && p <= 0.82) {
+    } else if (p >= 0.20 && p <= 0.80) {
       quality = 'medium';
       scatterMin = 2.0;
       scatterMax = 4.2;
@@ -712,7 +1024,7 @@
     const ang = Math.random() * Math.PI * 2;
     const rad = scatterMin + Math.random() * (scatterMax - scatterMin);
     const landX = Math.max(-55, Math.min(55, fishing.aimTarget.x + Math.cos(ang) * rad));
-    const landZ = Math.min(6.0, Math.max(-56, fishing.aimTarget.z + Math.sin(ang) * rad));
+    const landZ = Math.min(5.8, Math.max(-56, fishing.aimTarget.z + Math.sin(ang) * rad));
 
     fishing.flyStart.set(
       playerState.x + Math.sin(playerState.rotY) * 1.3,
@@ -773,8 +1085,7 @@
 
     updateWaitActionButtons();
     document.getElementById('bite-alert').style.display = 'none';
-    const barEl = document.getElementById('fisch-control-bar');
-    barEl.style.height = `${(fishing.barHeight * 100).toFixed(1)}%`;
+    document.getElementById('fisch-control-bar').style.height = `${(fishing.barHeight * 100).toFixed(1)}%`;
 
     const warnEl = document.getElementById('fisch-warning');
     warnEl.style.display = roll.overweight ? 'inline' : 'none';
@@ -811,17 +1122,14 @@
         fishing.waitTimer = (1.6 + Math.random() * 2.5) / speedMult;
         SFX.splash();
         updateWaitActionButtons();
-        if (boost) {
-          showCenterToast('✨ Landed in Boosted Ripple Spot! (2.1x Luck!)', 'Rare', false);
-        }
+        if (boost) showCenterToast('✨ Landed in Boosted Ripple Spot! (2.1x Luck!)', 'Rare', false);
       }
     } else if (fishing.phase === 'waiting') {
-      // Allow slowly reeling in toward player!
       if (fishing.reelingInLine || keys['KeyR']) {
         const dx = playerState.x - fishing.bobberPos.x;
         const dz = playerState.z - fishing.bobberPos.z;
         const d = Math.hypot(dx, dz);
-        if (d < 2.6 || fishing.bobberPos.z >= 6.4) {
+        if (d < 2.6 || fishing.bobberPos.z >= 6.3) {
           cancelFishing();
           return;
         }
@@ -830,14 +1138,13 @@
         fishing.bobberPos.z += (dz / d) * pullSpeed;
       }
 
-      // If player walks too far from bobber, gently drag or snap in
       const lineDist = Math.hypot(playerState.x - fishing.bobberPos.x, playerState.z - fishing.bobberPos.z);
       if (lineDist > 36) {
         const dx = playerState.x - fishing.bobberPos.x;
         const dz = playerState.z - fishing.bobberPos.z;
         fishing.bobberPos.x += (dx / lineDist) * (lineDist - 36);
         fishing.bobberPos.z += (dz / lineDist) * (lineDist - 36);
-        if (fishing.bobberPos.z >= 6.5) {
+        if (fishing.bobberPos.z >= 6.4) {
           cancelFishing();
           return;
         }
@@ -892,7 +1199,6 @@
     const roll = fishing.hookedRoll;
     const diff = roll.fish.difficulty;
 
-    // Vertical Up/Down Control Bar Physics (Hold Click/Space moves UP; Release falls DOWN)
     const accel = fishing.holdingInput ? 2.65 : -2.15;
     fishing.barVel += accel * dt;
     fishing.barVel *= Math.pow(0.08, dt);
@@ -907,7 +1213,6 @@
       fishing.barVel = Math.min(0, -fishing.barVel * 0.28);
     }
 
-    // Fish AI swimming up and down
     const calmFactor = 1 - rod.resilience * 0.72;
     const overweightBoost = roll.overweight ? 1.38 : 1.0;
     const effectiveDiff = Math.min(1.25, diff * calmFactor * overweightBoost);
@@ -926,12 +1231,8 @@
     else fishing.fishPos += Math.sign(dir) * fishSpeed;
 
     const inside = fishing.fishPos >= fishing.barPos && fishing.fishPos <= fishing.barPos + fishing.barHeight;
-    if (inside) {
-      fishing.progress += 0.29 * dt;
-    } else {
-      const drainRate = roll.overweight ? 0.32 : 0.20;
-      fishing.progress -= drainRate * dt;
-    }
+    if (inside) fishing.progress += 0.29 * dt;
+    else fishing.progress -= (roll.overweight ? 0.32 : 0.20) * dt;
     fishing.progress = Math.max(0, Math.min(1, fishing.progress));
 
     const barEl = document.getElementById('fisch-control-bar');
@@ -979,24 +1280,21 @@
       bestKg: Math.max(prev.bestKg, kg)
     };
 
-    saveProfile();
+    saveProfile(true);
     refreshHud();
     cancelFishing();
 
-    // Show stylized 3D fish above player
     catchFishVisual.setColors(fish.color, fish.accent);
     const scaleBoost = Math.min(2.3, 0.75 + Math.log10(kg + 1) * 0.55);
     catchFishVisual.group.scale.setScalar(scaleBoost);
     catchFishVisual.group.visible = true;
     catchPropTimer = 2.8;
 
-    // Trigger glowing aura & fanfare for good catches (Uncommon+ or new best/species)
     const rOrder = RARITIES[fish.rarity]?.order || 1;
     const isGoodFish = rOrder >= 2 || isNewBest;
     if (isGoodFish) {
       SFX.catchGood();
-      const glowColor = RARITIES[fish.rarity]?.color || '#facc15';
-      world.triggerCatchGlow(playerState.x, playerState.y, playerState.z, glowColor);
+      world.triggerCatchGlow(playerState.x, playerState.y, playerState.z, RARITIES[fish.rarity]?.color || '#facc15');
     } else {
       SFX.catch();
     }
@@ -1018,10 +1316,28 @@
   }
 
   // =============================================
-  // UI RENDERERS (HUD, SHOP, SELL, INDEX, LB)
+  // QUICK CHAT, UI MODALS & OWNER PANEL
   // =============================================
   const chatMessages = document.getElementById('chat-messages');
-  const chatInput = document.getElementById('chat-input');
+  const qcGrid = document.getElementById('quick-chat-grid');
+  QUICK_CHATS.forEach((phrase) => {
+    const btn = document.createElement('button');
+    btn.className = 'qc-btn';
+    btn.textContent = phrase;
+    btn.onclick = () => {
+      if (!started) return;
+      if (isOnline) {
+        sendNet({ type: 'chat', text: phrase });
+      } else {
+        appendChat({ sender: profile.name, isOwner, text: phrase });
+        if (settings.bubbles) {
+          localBubble.setBubbleText(phrase, isOwner);
+          localBubbleTimer = 4.5;
+        }
+      }
+    };
+    qcGrid.appendChild(btn);
+  });
 
   function appendChat(msg) {
     const div = document.createElement('div');
@@ -1030,8 +1346,8 @@
       div.textContent = msg.text;
     } else {
       const s = document.createElement('span');
-      s.className = 'chat-sender';
-      s.textContent = `${msg.sender}: `;
+      s.className = 'chat-sender' + (msg.isOwner ? ' owner' : '');
+      s.textContent = `${msg.isOwner ? '👑 ' : ''}${msg.sender}: `;
       div.appendChild(s);
       div.appendChild(document.createTextNode(msg.text));
     }
@@ -1054,6 +1370,17 @@
     }, 3200);
   }
 
+  let bannerTimer = null;
+  function showScreenBanner(from, text) {
+    const el = document.getElementById('screen-banner');
+    document.getElementById('sb-from').textContent = `📢 MESSAGE FROM ${from || 'OWNER'}`;
+    document.getElementById('sb-text').textContent = text;
+    el.style.display = 'block';
+    SFX.catchGood();
+    clearTimeout(bannerTimer);
+    bannerTimer = setTimeout(() => { el.style.display = 'none'; }, 5000);
+  }
+
   function setConnStatus(online, text) {
     const dot = document.getElementById('conn-dot');
     dot.className = 'dot ' + (online ? 'online' : 'offline');
@@ -1061,11 +1388,12 @@
   }
 
   function refreshHud() {
-    document.getElementById('hud-name').textContent = profile.name;
+    document.getElementById('hud-name').textContent = (isOwner ? '👑 ' : '') + profile.name;
     document.getElementById('hud-money').textContent = `$${profile.money.toLocaleString()}`;
     document.getElementById('hud-rod').textContent = getRodById(profile.equippedRodId).name;
     document.getElementById('hud-bucket').textContent = profile.bucket.length;
     document.getElementById('shop-cash').textContent = `$${profile.money.toLocaleString()}`;
+    document.getElementById('outfit-cash').textContent = `$${profile.money.toLocaleString()}`;
   }
 
   function renderLeaderboard() {
@@ -1119,7 +1447,8 @@
     grid.innerHTML = '';
 
     for (const rod of RODS) {
-      const owned = profile.ownedRods.includes(rod.id);
+      if (rod.ownerOnly && !isOwner) continue;
+      const owned = profile.ownedRods.includes(rod.id) || (rod.ownerOnly && isOwner);
       const equipped = profile.equippedRodId === rod.id;
       const canAfford = profile.money >= rod.price;
 
@@ -1148,8 +1477,8 @@
         btn.textContent = 'Equip Rod';
         btn.onclick = () => {
           profile.equippedRodId = rod.id;
-          localAvatar.setRodStyle(rod);
-          saveProfile();
+          applyProfileVisuals();
+          saveProfile(true);
           refreshHud();
           openShop();
         };
@@ -1161,9 +1490,9 @@
           profile.money -= rod.price;
           profile.ownedRods.push(rod.id);
           profile.equippedRodId = rod.id;
-          localAvatar.setRodStyle(rod);
+          applyProfileVisuals();
           SFX.cash();
-          saveProfile();
+          saveProfile(true);
           refreshHud();
           if (isOnline) sendNet({ type: 'sync_money', money: profile.money });
           else updateLocalLeaderboards();
@@ -1175,6 +1504,75 @@
     }
 
     document.getElementById('modal-shop').classList.add('open');
+  }
+
+  function openOutfitShop() {
+    closeAllModals();
+    refreshHud();
+    const grid = document.getElementById('outfit-grid');
+    grid.innerHTML = '';
+
+    for (const outfit of OUTFITS) {
+      if (outfit.ownerOnly && !isOwner) continue;
+      const owned = profile.ownedOutfits.includes(outfit.id) || (outfit.ownerOnly && isOwner);
+      const equipped = profile.equippedOutfitId === outfit.id;
+      const canAfford = profile.money >= outfit.price;
+
+      const card = document.createElement('div');
+      card.className = 'item-card' + (equipped ? ' equipped' : '');
+      card.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <strong style="font-size:15px;">${outfit.name}</strong>
+          <div style="display:flex;gap:4px;">
+            <span style="width:14px;height:14px;border-radius:50%;background:${outfit.shirtColor};border:1px solid #fff;"></span>
+            <span style="width:14px;height:14px;border-radius:50%;background:${outfit.hatColor};border:1px solid #fff;"></span>
+            <span style="width:14px;height:14px;border-radius:50%;background:${outfit.pantsColor};border:1px solid #fff;"></span>
+          </div>
+        </div>
+        <div style="font-size:12px;color:#94a3b8;">${outfit.desc}</div>
+      `;
+
+      const btn = document.createElement('button');
+      btn.className = 'btn-action ' + (equipped ? 'muted' : owned ? 'blue' : 'green');
+      if (equipped) {
+        btn.textContent = '✓ Equipped';
+        btn.disabled = true;
+      } else if (owned) {
+        btn.textContent = 'Equip Outfit';
+        btn.onclick = () => {
+          profile.equippedOutfitId = outfit.id;
+          profile.shirtColor = outfit.shirtColor;
+          profile.hatColor = outfit.hatColor;
+          profile.pantsColor = outfit.pantsColor;
+          applyProfileVisuals();
+          saveProfile(true);
+          openOutfitShop();
+        };
+      } else {
+        btn.textContent = `Buy — $${outfit.price.toLocaleString()}`;
+        btn.disabled = !canAfford;
+        btn.onclick = () => {
+          if (profile.money < outfit.price) return;
+          profile.money -= outfit.price;
+          profile.ownedOutfits.push(outfit.id);
+          profile.equippedOutfitId = outfit.id;
+          profile.shirtColor = outfit.shirtColor;
+          profile.hatColor = outfit.hatColor;
+          profile.pantsColor = outfit.pantsColor;
+          applyProfileVisuals();
+          SFX.cash();
+          saveProfile(true);
+          refreshHud();
+          if (isOnline) sendNet({ type: 'sync_money', money: profile.money });
+          else updateLocalLeaderboards();
+          openOutfitShop();
+        };
+      }
+      card.appendChild(btn);
+      grid.appendChild(card);
+    }
+
+    document.getElementById('modal-outfits').classList.add('open');
   }
 
   function openSellArea() {
@@ -1194,7 +1592,7 @@
       profile.money += unlockedTotal;
       profile.bucket = profile.bucket.filter((item) => item.locked);
       SFX.cash();
-      saveProfile();
+      saveProfile(true);
       refreshHud();
       if (isOnline) sendNet({ type: 'sync_money', money: profile.money });
       else updateLocalLeaderboards();
@@ -1202,7 +1600,7 @@
     };
 
     if (profile.bucket.length === 0) {
-      grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;color:var(--muted);padding:26px;">Your bucket is empty! Click the water to cast and catch fish.</div>';
+      grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;color:var(--muted);padding:26px;">Your bucket is empty! Click the ocean water to cast and catch fish.</div>';
     } else {
       profile.bucket.forEach((item, index) => {
         const fish = getFishById(item.fishId);
@@ -1229,7 +1627,7 @@
           profile.money += item.value;
           profile.bucket.splice(index, 1);
           SFX.cash();
-          saveProfile();
+          saveProfile(true);
           refreshHud();
           if (isOnline) sendNet({ type: 'sync_money', money: profile.money });
           else updateLocalLeaderboards();
@@ -1242,7 +1640,7 @@
         lockBtn.title = 'Lock favorite fish so Sell All skips it';
         lockBtn.onclick = () => {
           item.locked = !item.locked;
-          saveProfile();
+          saveProfile(true);
           openSellArea();
         };
 
@@ -1286,6 +1684,91 @@
     document.getElementById('modal-index').classList.add('open');
   }
 
+  function openSettings() {
+    closeAllModals();
+    document.getElementById('set-quality-btn').textContent = settings.quality === 'fast' ? 'Fast (Chromebook)' : 'High (PEAK Water)';
+    document.getElementById('set-sound-btn').textContent = settings.sound ? 'On' : 'Off';
+    document.getElementById('set-sound-btn').className = 'btn-action ' + (settings.sound ? 'green' : 'muted');
+    document.getElementById('set-sens').value = settings.sensitivity;
+    document.getElementById('set-footprints-btn').textContent = settings.footprints ? 'On' : 'Off';
+    document.getElementById('set-footprints-btn').className = 'btn-action ' + (settings.footprints ? 'green' : 'muted');
+    document.getElementById('set-bubbles-btn').textContent = settings.bubbles ? 'On' : 'Off';
+    document.getElementById('set-bubbles-btn').className = 'btn-action ' + (settings.bubbles ? 'green' : 'muted');
+    document.getElementById('modal-settings').classList.add('open');
+  }
+
+  // Owner Panel helpers (populated only when opened)
+  function refreshOwnerTargets() {
+    const sel = document.getElementById('own-target');
+    if (!sel) return;
+    const prev = sel.value;
+    sel.innerHTML = '';
+
+    const optAll = document.createElement('option');
+    optAll.value = 'all';
+    optAll.textContent = 'Everyone';
+    sel.appendChild(optAll);
+
+    if (myNetId) {
+      const optMe = document.createElement('option');
+      optMe.value = myNetId;
+      optMe.textContent = `${profile.name} (You)`;
+      sel.appendChild(optMe);
+    }
+
+    for (const [id, rp] of remotePlayers.entries()) {
+      const opt = document.createElement('option');
+      opt.value = id;
+      opt.textContent = rp.name;
+      sel.appendChild(opt);
+    }
+    if (prev && Array.from(sel.options).some((o) => o.value === prev)) sel.value = prev;
+  }
+
+  function renderBansList() {
+    const el = document.getElementById('own-bans-list');
+    if (!el) return;
+    el.innerHTML = '';
+    if (!serverBans || serverBans.length === 0) {
+      el.textContent = 'None';
+      return;
+    }
+    serverBans.forEach((b) => {
+      const btn = document.createElement('button');
+      btn.className = 'btn-action muted';
+      btn.textContent = `${b} ✕`;
+      btn.onclick = () => sendNet({ type: 'owner_action', action: 'unban', name: b });
+      el.appendChild(btn);
+    });
+  }
+
+  function openOwnerPanel() {
+    if (!isOwner) return;
+    closeAllModals();
+    refreshOwnerTargets();
+
+    const fishSel = document.getElementById('own-fish-id');
+    if (fishSel.options.length === 0) {
+      FISH_INDEX.forEach((f) => {
+        const o = document.createElement('option');
+        o.value = f.id;
+        o.textContent = `${f.name} (${f.rarity})`;
+        fishSel.appendChild(o);
+      });
+    }
+    const rodSel = document.getElementById('own-rod-id');
+    if (rodSel.options.length === 0) {
+      RODS.forEach((r) => {
+        const o = document.createElement('option');
+        o.value = r.id;
+        o.textContent = r.name;
+        rodSel.appendChild(o);
+      });
+    }
+    renderBansList();
+    document.getElementById('modal-owner').classList.add('open');
+  }
+
   function closeAllModals() {
     if (document.pointerLockElement === canvas && document.exitPointerLock) {
       document.exitPointerLock();
@@ -1304,41 +1787,20 @@
   }
 
   // =============================================
-  // START & CUSTOMIZER SETUP
+  // START & BUTTON BINDINGS
   // =============================================
-  function buildSwatches(containerId, colors, current, onPick) {
-    const wrap = document.getElementById(containerId);
-    wrap.innerHTML = '';
-    colors.forEach((col) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'swatch' + (col === current ? ' selected' : '');
-      btn.style.background = col;
-      btn.onclick = () => {
-        wrap.querySelectorAll('.swatch').forEach((s) => s.classList.remove('selected'));
-        btn.classList.add('selected');
-        onPick(col);
-      };
-      wrap.appendChild(btn);
-    });
-  }
-
   const nameInput = document.getElementById('input-name');
   nameInput.value = profile.name;
-  buildSwatches('swatches-shirt', SHIRT_COLORS, profile.shirtColor, (col) => {
-    profile.shirtColor = col;
-    localAvatar.setOutfit(col, null);
-  });
-  buildSwatches('swatches-hat', HAT_COLORS, profile.hatColor, (col) => {
-    profile.hatColor = col;
-    localAvatar.setOutfit(null, col);
-  });
 
   document.getElementById('btn-play').onclick = () => {
     ensureAudio();
-    const cleaned = nameInput.value.trim().slice(0, 18) || profile.name;
-    profile.name = cleaned;
-    saveProfile();
+    const entered = nameInput.value.trim().slice(0, 18) || profile.name;
+    if (entered.toLowerCase() !== profile.name.toLowerCase()) {
+      switchAccountByName(entered);
+    } else {
+      profile.name = entered;
+      saveProfile(false);
+    }
     refreshHud();
     closeAllModals();
 
@@ -1352,6 +1814,7 @@
         name: profile.name,
         shirtColor: profile.shirtColor,
         hatColor: profile.hatColor,
+        pantsColor: profile.pantsColor,
         rodId: profile.equippedRodId,
         x: playerState.x,
         y: playerState.y,
@@ -1384,14 +1847,116 @@
 
   document.getElementById('btn-shop').onclick = openShop;
   document.getElementById('btn-sell').onclick = openSellArea;
+  document.getElementById('btn-outfits').onclick = openOutfitShop;
   document.getElementById('btn-index').onclick = openFishIndex;
   document.getElementById('btn-look').onclick = togglePointerLook;
-  document.getElementById('btn-quality').onclick = () => {
-    applyQualityMode(qualityMode === 'fast' ? 'high' : 'fast');
+  document.getElementById('btn-settings').onclick = openSettings;
+  document.getElementById('btn-owner-panel').onclick = openOwnerPanel;
+
+  // Settings bindings
+  document.getElementById('set-quality-btn').onclick = () => {
+    applyQualityMode(settings.quality === 'fast' ? 'high' : 'fast');
   };
-  document.getElementById('btn-customize').onclick = () => {
+  document.getElementById('set-sound-btn').onclick = () => {
+    settings.sound = !settings.sound;
+    saveSettings();
+    openSettings();
+  };
+  document.getElementById('set-sens').oninput = (e) => {
+    settings.sensitivity = Number(e.target.value) || 1.0;
+    saveSettings();
+  };
+  document.getElementById('set-footprints-btn').onclick = () => {
+    settings.footprints = !settings.footprints;
+    saveSettings();
+    openSettings();
+  };
+  document.getElementById('set-bubbles-btn').onclick = () => {
+    settings.bubbles = !settings.bubbles;
+    saveSettings();
+    openSettings();
+  };
+  document.getElementById('set-switch-acct').onclick = () => {
     closeAllModals();
+    nameInput.value = profile.name;
     document.getElementById('modal-start').classList.add('open');
+  };
+
+  // Owner Panel bindings
+  document.getElementById('own-fly-btn').onclick = () => {
+    if (!isOwner) return;
+    ownerFlying = !ownerFlying;
+    document.getElementById('own-fly-btn').textContent = ownerFlying ? '🕊️ Fly: ON' : '🕊️ Fly: OFF';
+  };
+  document.getElementById('own-rod-btn').onclick = () => {
+    if (!isOwner) return;
+    if (!profile.ownedRods.includes('owner_rod')) profile.ownedRods.push('owner_rod');
+    profile.equippedRodId = 'owner_rod';
+    applyProfileVisuals();
+    refreshHud();
+  };
+  document.getElementById('own-apply-colors').onclick = () => {
+    if (!isOwner) return;
+    profile.shirtColor = document.getElementById('own-col-shirt').value;
+    profile.hatColor = document.getElementById('own-col-hat').value;
+    profile.pantsColor = document.getElementById('own-col-pants').value;
+    applyProfileVisuals();
+  };
+  document.getElementById('own-stepdown-btn').onclick = () => {
+    if (!isOwner) return;
+    if (isOnline) sendNet({ type: 'release_owner' });
+    setOwnerState(false);
+    closeAllModals();
+  };
+  document.getElementById('own-give-money').onclick = () => {
+    if (!isOwner) return;
+    const targetId = document.getElementById('own-target').value;
+    const amt = Number(document.getElementById('own-money-amt').value) || 500;
+    if (isOnline) {
+      sendNet({ type: 'owner_action', action: 'give_money', targetId, amount: amt });
+    } else {
+      handleServerMessage({ type: 'owner_grant', kind: 'money', amount: amt });
+    }
+  };
+  document.getElementById('own-give-fish').onclick = () => {
+    if (!isOwner) return;
+    const targetId = document.getElementById('own-target').value;
+    const fishId = document.getElementById('own-fish-id').value;
+    const kg = Number(document.getElementById('own-fish-kg').value) || 50;
+    if (isOnline) {
+      sendNet({ type: 'owner_action', action: 'give_fish', targetId, fishId, kg });
+    } else {
+      handleServerMessage({ type: 'owner_grant', kind: 'fish', fishId, kg });
+    }
+  };
+  document.getElementById('own-give-rod').onclick = () => {
+    if (!isOwner) return;
+    const targetId = document.getElementById('own-target').value;
+    const rodId = document.getElementById('own-rod-id').value;
+    if (isOnline) {
+      sendNet({ type: 'owner_action', action: 'give_rod', targetId, rodId });
+    } else {
+      handleServerMessage({ type: 'owner_grant', kind: 'rod', rodId });
+    }
+  };
+  document.getElementById('own-kick').onclick = () => {
+    if (!isOwner || !isOnline) return;
+    const targetId = document.getElementById('own-target').value;
+    sendNet({ type: 'owner_action', action: 'kick', targetId });
+  };
+  document.getElementById('own-ban').onclick = () => {
+    if (!isOwner || !isOnline) return;
+    const targetId = document.getElementById('own-target').value;
+    sendNet({ type: 'owner_action', action: 'ban', targetId });
+  };
+  document.getElementById('own-send-screen').onclick = () => {
+    if (!isOwner) return;
+    const targetId = document.getElementById('own-target').value;
+    const text = document.getElementById('own-screen-text').value.trim();
+    if (!text) return;
+    if (isOnline) sendNet({ type: 'owner_action', action: 'screen_msg', targetId, text });
+    else showScreenBanner(profile.name, text);
+    document.getElementById('own-screen-text').value = '';
   };
 
   const btnReel = document.getElementById('btn-reel');
@@ -1412,18 +1977,27 @@
   }
 
   // =============================================
-  // ENHANCED CHARACTER ANIMATIONS & MAIN LOOP
+  // CHARACTER ANIMATIONS & MAIN LOOP
   // =============================================
   let lastTime = performance.now();
   let netSyncTimer = 0;
 
   function animateAvatar(avatar, state, walkPhase, dt, castSwing = 0) {
     if (castSwing > 0) {
-      // Snappy forward casting whip
       const t = castSwing / 0.38;
       avatar.rightArmPivot.rotation.x = -2.2 * t - 0.3;
       avatar.leftArmPivot.rotation.x = -0.5;
       avatar.body.rotation.x = (1 - t) * 0.22;
+      return;
+    }
+
+    if (state === 'fly') {
+      avatar.leftLegPivot.rotation.x = 0.25;
+      avatar.rightLegPivot.rotation.x = 0.45;
+      avatar.leftArmPivot.rotation.x = -0.45;
+      avatar.rightArmPivot.rotation.x = -0.45;
+      avatar.body.rotation.x = 0.25;
+      avatar.body.position.y = Math.sin(performance.now() * 0.006) * 0.14;
       return;
     }
 
@@ -1449,14 +2023,14 @@
       avatar.leftLegPivot.rotation.x = 0;
       avatar.rightLegPivot.rotation.x = 0;
       avatar.leftArmPivot.rotation.x = -0.35;
-      avatar.rightArmPivot.rotation.x = -2.35; // cocked back ready to cast!
+      avatar.rightArmPivot.rotation.x = -2.35;
       avatar.body.rotation.x = -0.14;
       avatar.body.position.y = 0;
     } else if (state === 'reel') {
       const t = performance.now() * 0.014;
       avatar.leftLegPivot.rotation.x = 0.12;
       avatar.rightLegPivot.rotation.x = -0.12;
-      avatar.leftArmPivot.rotation.x = -0.85 + Math.sin(t * 1.4) * 0.42; // cranking reel!
+      avatar.leftArmPivot.rotation.x = -0.85 + Math.sin(t * 1.4) * 0.42;
       avatar.rightArmPivot.rotation.x = -1.05 + Math.sin(t) * 0.22;
       avatar.body.rotation.x = -0.12;
       avatar.body.position.y = 0;
@@ -1497,7 +2071,30 @@
       const canWalk = fishing.phase === 'idle' || fishing.phase === 'waiting';
       const moving = (moveX !== 0 || moveZ !== 0) && canWalk;
 
-      if (moving) {
+      if (ownerFlying) {
+        const flySpeed = (keys['ShiftLeft'] || keys['ShiftRight']) ? 22 : 13;
+        if (moving) {
+          const len = Math.hypot(moveX, moveZ);
+          moveX /= len;
+          moveZ /= len;
+          const sinY = Math.sin(camYaw);
+          const cosY = Math.cos(camYaw);
+          const worldDX = moveX * cosY + moveZ * sinY;
+          const worldDZ = -moveX * sinY + moveZ * cosY;
+          playerState.x = Math.max(-75, Math.min(75, playerState.x + worldDX * flySpeed * dt));
+          playerState.z = Math.max(-65, Math.min(55, playerState.z + worldDZ * flySpeed * dt));
+          const targetRot = Math.atan2(worldDX, worldDZ);
+          let diff = targetRot - playerState.rotY;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          playerState.rotY += diff * Math.min(1, dt * 12);
+        }
+        if (keys['Space']) playerState.y += flySpeed * dt;
+        if (keys['KeyX'] || keys['ControlLeft']) playerState.y -= flySpeed * dt;
+        playerState.y = Math.max(getGroundHeight(playerState.x, playerState.z), Math.min(45, playerState.y));
+        playerState.vy = 0;
+        playerState.animState = 'fly';
+      } else if (moving) {
         const len = Math.hypot(moveX, moveZ);
         moveX /= len;
         moveZ /= len;
@@ -1524,9 +2121,8 @@
           playerState.x = nextX;
         }
 
-        // Sand Footprints
         const movedStep = Math.hypot(playerState.x - prevX, playerState.z - prevZ);
-        if (playerState.onGround && movedStep > 0) {
+        if (settings.footprints && playerState.onGround && movedStep > 0) {
           playerState.fpDistAccum += movedStep;
           if (playerState.fpDistAccum >= 0.85) {
             playerState.fpDistAccum = 0;
@@ -1554,22 +2150,26 @@
       }
     }
 
-    const groundY = getGroundHeight(playerState.x, playerState.z);
-    playerState.vy -= 21 * dt;
-    playerState.y += playerState.vy * dt;
-    if (playerState.y <= groundY) {
-      playerState.y = groundY;
-      playerState.vy = 0;
-      playerState.onGround = true;
+    if (!ownerFlying) {
+      const groundY = getGroundHeight(playerState.x, playerState.z);
+      playerState.vy -= 21 * dt;
+      playerState.y += playerState.vy * dt;
+      if (playerState.y <= groundY) {
+        playerState.y = groundY;
+        playerState.vy = 0;
+        playerState.onGround = true;
+      }
     }
 
     localAvatar.root.position.set(playerState.x, playerState.y, playerState.z);
     localAvatar.root.rotation.y = playerState.rotY;
     animateAvatar(localAvatar, playerState.animState, playerState.walkPhase, dt, playerState.castSwingTimer);
 
-    const zoneLabel = isOnPier(playerState.x, playerState.z)
-      ? (playerState.z < -25 ? 'Deep Pier' : 'Wooden Pier')
-      : (playerState.z < 10 ? 'Shoreline' : 'Sunny Beach');
+    const zoneLabel = ownerFlying
+      ? 'Sky (Flying)'
+      : isOnPier(playerState.x, playerState.z)
+        ? (playerState.z < -25 ? 'Deep Pier' : 'Wooden Pier')
+        : (playerState.z < 10 ? 'Shoreline' : 'Sunny Beach');
     document.getElementById('hud-zone').textContent = zoneLabel;
 
     const dSell = Math.hypot(playerState.x - world.sellPos.x, playerState.z - (world.sellPos.z + 1.2));
@@ -1600,11 +2200,9 @@
 
   function updateRemotePlayers(dt) {
     for (const rp of remotePlayers.values()) {
-      const prevX = rp.avatar.root.position.x;
-      const prevZ = rp.avatar.root.position.z;
-      rp.avatar.root.position.x += (rp.targetX - prevX) * Math.min(1, dt * 12);
+      rp.avatar.root.position.x += (rp.targetX - rp.avatar.root.position.x) * Math.min(1, dt * 12);
       rp.avatar.root.position.y += (rp.targetY - rp.avatar.root.position.y) * Math.min(1, dt * 12);
-      rp.avatar.root.position.z += (rp.targetZ - prevZ) * Math.min(1, dt * 12);
+      rp.avatar.root.position.z += (rp.targetZ - rp.avatar.root.position.z) * Math.min(1, dt * 12);
 
       let diff = rp.targetRotY - rp.avatar.root.rotation.y;
       while (diff > Math.PI) diff -= Math.PI * 2;
@@ -1614,6 +2212,11 @@
       if (rp.state === 'run') rp.walkPhase += dt * 15;
       else if (rp.state === 'walk') rp.walkPhase += dt * 10;
       animateAvatar(rp.avatar, rp.state, rp.walkPhase, dt, 0);
+
+      if (rp.bubbleTimer > 0) {
+        rp.bubbleTimer -= dt;
+        if (rp.bubbleTimer <= 0) rp.bubble.visible = false;
+      }
 
       if (rp.bobberPos) {
         rp.bobber.visible = true;
@@ -1655,6 +2258,11 @@
     updateRemotePlayers(dt);
     updateCamera();
 
+    if (localBubbleTimer > 0) {
+      localBubbleTimer -= dt;
+      if (localBubbleTimer <= 0) localBubble.visible = false;
+    }
+
     if (catchPropTimer > 0) {
       catchPropTimer -= dt;
       catchFishVisual.group.position.set(
@@ -1677,9 +2285,11 @@
           z: Math.round(playerState.z * 100) / 100,
           rotY: Math.round(playerState.rotY * 100) / 100,
           state: playerState.animState,
+          flying: ownerFlying,
           rodId: profile.equippedRodId,
           shirtColor: profile.shirtColor,
           hatColor: profile.hatColor,
+          pantsColor: profile.pantsColor,
           bobber: bobberGroup.visible
             ? {
                 x: Math.round(fishing.bobberPos.x * 100) / 100,

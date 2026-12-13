@@ -1,41 +1,24 @@
 # Simple Fishing (3D Multiplayer)
 
-A 3D multiplayer beach fishing game inspired by *How to Fish* (all fishing, no guns!) featuring click-to-aim water casting with a vertical green-zone timing bar, Fortnite-style ripple boosted fishing spots, a vertical *Fisch*-style reeling bar minigame, sand footprints, glowing rare catch celebrations, slow reel-in while walking, a 3D Rod Shop, Selling Area, Fish Index, and live Money (`$`) + Biggest Fish (`kg`) leaderboards.
+A 3D multiplayer coastal fishing game inspired by *How to Fish* (all fishing, no guns!) featuring sculpted beach & rocky headland terrain, a custom GLSL ocean shader (with a Chromebook Fast mode), click-to-aim water casting with a smooth gradient timing bar, Fortnite-style ripple boosted fishing spots, a vertical *Fisch*-style reeling bar minigame, sand footprints, glowing rare catch celebrations, slow reel-in while walking, a 3D Rod Shop, Outfit Shop, Selling Area, Fish Index, Quick Chat with 3D speech bubbles, Settings menu, name-synced saves, and live Money (`$`) + Biggest Fish (`kg`) leaderboards.
 
 ## Features
 
-- **3D Sunny Beach & Pier**: Stylized low-poly beach, animated ocean waves, swaying palm trees, wooden fishing pier, Rod Shop stall, and Fresh Catch Market selling area.
-- **How-to-Fish Style Character**: Low-poly fisherman avatar with customizable hoodie & bucket hat colors, animated walking/jumping, and visible equipped fishing rods & casting bobbers.
-- **Fisch-Style Click/Hold Reel Bar**: Cast your line, wait for a bite, then click & hold (or hold `Space`) to keep the white control bar over the darting fish icon until the progress bar hits 100%.
-- **Rod Shop & Fish Index**: 7 fishing rods (`Control`, `Resilience`, `Luck`, `Lure Speed`, `Max Kg`) and 20 fish species across 6 rarities (`Common` to `Mythic`).
-- **Chromebook Ready**: Auto-detects ChromeOS for smooth `Fast (CB)` graphics (`⚙️ Quality` button toggles `Fast` / `High`), plus **Look Lock (`C`)** so you can orbit the camera with a Chromebook trackpad without holding right-click.
-- **Zero-Dependency Multiplayer Server**: Runs natively on **Netlify Server** (`netlify/server/index.mjs` + `netlify.toml`) or locally with Node (`node server.js`).
+- **Realistic Coastal Beach & Pier**: Sculpted rolling dunes, rocky headlands, driftwood, coastal lighthouse, campfire, swaying palm trees, wooden fishing pier, Rod Shop stall, and Fresh Catch Market selling area.
+- **PEAK Ocean Shader + Chromebook Fast Mode**: Multi-wave GLSL ocean with depth gradients, sky Fresnel reflections, sun specular glints, and animated shoreline foam (automatically switches to Fast mode on ChromeOS or inside **⚙️ Settings**).
+- **Water Click Aiming & Gradient Cast Bar**: Click the ocean water to aim, then click on the green center of the smooth gradient cast bar for pinpoint accuracy.
+- **Boosted Ripple Spots**: Look for Fortnite-style expanding water ripples with circling fish fins for **2.1x Luck** and faster bites.
+- **Outfit Shop & Rod Shop**: Buy and equip beach outfits and 7 progressive fishing rods.
+- **Quick Chat & 3D Bubbles**: Express yourself using Quick Chat buttons with floating 3D speech bubbles above players.
+- **Account Name Sync**: Your money, rods, outfits, bucket, and Fish Index sync by your fisherman name across game updates.
 
 ## Deploy to Netlify (with Live Multiplayer WebSockets)
 
-1. Push this folder to a **GitHub repository** (e.g. via https://github.com/new -> **uploading an existing file**).
-2. Go to https://app.netlify.com -> **Add new site** -> **Import an existing project** -> pick your GitHub repo.
-3. Netlify reads `netlify.toml` automatically:
-   - Static frontend is served from `public/`
-   - Multiplayer WebSocket server runs automatically via `netlify/server/index.mjs`
-4. Open your `https://your-site.netlify.app` link on your **Chromebook** (and share the link with friends to fish together!).
-
-> Note: Plain drag-and-drop deploys on Netlify only upload static files and skip `netlify/server/`—to activate the live multiplayer server on Netlify, connect the GitHub repo (or deploy using `netlify deploy` via the Netlify CLI).
+1. Push/upload the contents of this folder to a **GitHub repository**.
+2. Go to https://app.netlify.com -> **Add new site** -> **Import an existing project** -> choose your GitHub repo -> **Deploy site**.
+3. Open your `https://your-site.netlify.app` link on your **Chromebook** or desktop browser!
 
 ## Local PC Play
 
 1. Install Node.js (v18+) from https://nodejs.org
 2. Run `node server.js` (or double-click `START_GAME.bat`) and open **http://localhost:3000**.
-
-## Controls
-
-- **WASD / Arrow Keys**: Walk around the beach and pier
-- **Shift**: Sprint
-- **Space**: Jump (or hold to reel during minigame)
-- **C** (or **🎥 Look** button): Lock trackpad/mouse look (move trackpad to orbit camera, click to cast/reel!)
-- **Q / E** or **Right-Click + Drag**: Orbit camera without locking
-- **Left-Click / Hold** (or **🎣 Cast / Reel** button) near water: Charge & cast rod; during bite, hold/release to control the reel bar
-- **F**: Interact with Rod Shop or Selling Area when standing nearby
-- **I**: Open Fish Index
-- **L**: Toggle Leaderboards
-- **Enter**: Chat

@@ -1,4 +1,14 @@
 (function (root) {
+  function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
   function createSignSprite(text, bgColor, textColor) {
     const canvas = document.createElement('canvas');
     canvas.width = 512;
@@ -27,44 +37,115 @@
     return sprite;
   }
 
-  function createNameSprite(name) {
+  function createNameTexture(name, isOwner) {
     const canvas = document.createElement('canvas');
-    canvas.width = 320;
-    canvas.height = 72;
+    canvas.width = 380;
+    canvas.height = 80;
     const ctx = canvas.getContext('2d');
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
-    roundRect(ctx, 10, 10, 300, 52, 16);
+    ctx.fillStyle = isOwner ? 'rgba(88, 28, 135, 0.88)' : 'rgba(15, 23, 42, 0.72)';
+    roundRect(ctx, 10, 10, 360, 60, 18);
     ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 30px Segoe UI, sans-serif';
+    if (isOwner) {
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#facc15';
+      roundRect(ctx, 10, 10, 360, 60, 18);
+      ctx.stroke();
+    }
+    ctx.fillStyle = isOwner ? '#fde047' : '#ffffff';
+    ctx.font = 'bold 29px Segoe UI, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(name, 160, 37);
+    const label = isOwner ? `👑 [OWNER] ${name}` : name;
+    ctx.fillText(label, 190, 41);
 
-    const tex = new THREE.CanvasTexture(canvas);
+    return new THREE.CanvasTexture(canvas);
+  }
+
+  function createNameSprite(name, isOwner = false) {
+    const tex = createNameTexture(name, isOwner);
     const mat = new THREE.SpriteMaterial({ map: tex, transparent: true });
     const sprite = new THREE.Sprite(mat);
-    sprite.scale.set(2.8, 0.63, 1);
+    sprite.scale.set(3.2, 0.68, 1);
+    sprite.userData = { name, isOwner };
+    sprite.updateName = (newName, ownerFlag) => {
+      if (sprite.userData.name === newName && sprite.userData.isOwner === ownerFlag) return;
+      sprite.userData.name = newName;
+      sprite.userData.isOwner = ownerFlag;
+      if (mat.map) mat.map.dispose();
+      mat.map = createNameTexture(newName, ownerFlag);
+      mat.needsUpdate = true;
+    };
     return sprite;
   }
 
-  function roundRect(ctx, x, y, w, h, r) {
-    ctx.beginPath();
-    ctx.moveTo(x + r, y);
-    ctx.arcTo(x + w, y, x + w, y + h, r);
-    ctx.arcTo(x + w, y + h, x, y + h, r);
-    ctx.arcTo(x, y + h, x, y, r);
-    ctx.arcTo(x, y, x + w, y, r);
-    ctx.closePath();
+  function createChatBubbleSprite() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 440;
+    canvas.height = 130;
+    const ctx = canvas.getContext('2d');
+    const tex = new THREE.CanvasTexture(canvas);
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 1 });
+    const sprite = new THREE.Sprite(mat);
+    sprite.scale.set(3.8, 1.12, 1);
+    sprite.visible = false;
+
+    sprite.setBubbleText = (text, isOwner) => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = isOwner ? '#fef08a' : '#ffffff';
+      roundRect(ctx, 16, 12, 408, 84, 24);
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = isOwner ? '#9333ea' : '#0f172a';
+      roundRect(ctx, 16, 12, 408, 84, 24);
+      ctx.stroke();
+
+      // Pointer triangle
+      ctx.beginPath();
+      ctx.moveTo(205, 95);
+      ctx.lineTo(220, 120);
+      ctx.lineTo(235, 95);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 28px Segoe UI, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const clipped = text.length > 26 ? text.slice(0, 25) + '…' : text;
+      ctx.fillText(clipped, 220, 54);
+      tex.needsUpdate = true;
+      sprite.visible = true;
+    };
+
+    return sprite;
+  }
+
+  // Curved natural shoreline & sculpted dunes/cliffs
+  function getShoreZ(x) {
+    const coveBlend = Math.max(0, Math.min(1, (Math.abs(x) - 5) / 14));
+    return 7.0 + coveBlend * (Math.sin(x * 0.065) * 2.4 + Math.cos(x * 0.14) * 0.85);
   }
 
   function getSandHeight(x, z) {
-    if (z >= 7) {
-      const base = 0.25 + (z - 7) * 0.042;
-      const dune = Math.sin(x * 0.075) * 0.22 * Math.max(0, Math.min(1, (z - 14) / 14));
-      return base + dune;
+    const shoreZ = getShoreZ(x);
+    if (z >= shoreZ) {
+      const dist = z - shoreZ;
+      let h = 0.22 + dist * 0.048;
+      // Gentle rolling coastal dunes
+      h += Math.sin(x * 0.08 + z * 0.05) * 0.35 * Math.min(1, dist / 14);
+      h += Math.cos(x * 0.17 - z * 0.09) * 0.18 * Math.min(1, dist / 10);
+      // Raised rocky headlands on left and right edges
+      const edgeFactor = Math.max(0, (Math.abs(x) - 27) / 18);
+      h += edgeFactor * edgeFactor * (2.6 + Math.sin(z * 0.18) * 0.6);
+      // Grassy hill slope in far back
+      if (z > 30) {
+        h += Math.pow((z - 30) / 10, 1.45) * 2.2;
+      }
+      return h;
     }
-    return Math.max(-2.2, 0.25 - (7 - z) * 0.14);
+    const seaDist = shoreZ - z;
+    return Math.max(-2.6, 0.22 - seaDist * 0.16);
   }
 
   function isOnPier(x, z) {
@@ -91,7 +172,6 @@
     return 'shore';
   }
 
-  // Stylized Fish 3D Model for catch celebration
   function createFishMesh() {
     const group = new THREE.Group();
     const bodyMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.35, metalness: 0.1 });
@@ -132,7 +212,6 @@
     };
   }
 
-  // How-to-Fish inspired chunky goofy low-poly fisherman character
   function createFishermanModel(opts) {
     const shirtColor = opts?.shirtColor || '#f59e0b';
     const hatColor = opts?.hatColor || '#fde047';
@@ -211,7 +290,27 @@
     hatBrim.position.y = 0.29;
     hatBrim.castShadow = true;
 
-    headGroup.add(eyeL, pupilL, eyeR, pupilR, mouth, hatCrown, hatBrim);
+    // Secret Golden Crown mesh (only shown when isOwner is active)
+    const crownGroup = new THREE.Group();
+    crownGroup.position.y = 0.60;
+    const crownMat = new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.45,
+      metalness: 0.7,
+      roughness: 0.2
+    });
+    const crownBase = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.16, 8), crownMat);
+    crownGroup.add(crownBase);
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      const spike = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.18, 4), crownMat);
+      spike.position.set(Math.cos(a) * 0.20, 0.14, Math.sin(a) * 0.20);
+      crownGroup.add(spike);
+    }
+    crownGroup.visible = false;
+
+    headGroup.add(eyeL, pupilL, eyeR, pupilR, mouth, hatCrown, hatBrim, crownGroup);
     body.add(headGroup);
 
     const leftArmPivot = new THREE.Group();
@@ -263,6 +362,7 @@
       root: rootGroup,
       body,
       headGroup,
+      crownGroup,
       leftLegPivot,
       rightLegPivot,
       leftArmPivot,
@@ -280,21 +380,107 @@
         rodMat.color.set(rodData.color || '#8d6e63');
         tipMat.color.set(rodData.tipColor || '#d7ccc8');
       },
-      setOutfit(shirt, hat) {
+      setOutfit(shirt, hat, pants) {
         if (shirt) matShirt.color.set(shirt);
         if (hat) matHat.color.set(hat);
+        if (pants) matPants.color.set(pants);
+      },
+      setOwnerCrown(active) {
+        crownGroup.visible = Boolean(active);
       }
     };
   }
 
+  // PEAK GLSL Ocean Shader (used in High Quality mode; falls back to lightweight material on CB Fast mode)
+  function createPeakWaterMaterial() {
+    return new THREE.ShaderMaterial({
+      transparent: true,
+      uniforms: {
+        uTime: { value: 0 },
+        uSunDir: { value: new THREE.Vector3(0.45, 0.65, -0.55).normalize() }
+      },
+      vertexShader: `
+        uniform float uTime;
+        varying vec3 vWorldPos;
+        varying vec3 vNormal;
+        varying float vWaveH;
+
+        void main() {
+          vec4 worldPos = modelMatrix * vec4(position, 1.0);
+          float x = worldPos.x;
+          float z = worldPos.z;
+
+          float w1 = sin(x * 0.16 + uTime * 1.9) * 0.20;
+          float w2 = cos(z * 0.21 + uTime * 1.6) * 0.16;
+          float w3 = sin((x * 0.12 - z * 0.15) + uTime * 2.4) * 0.09;
+          float h = w1 + w2 + w3;
+
+          worldPos.y += h;
+          vWaveH = h;
+          vWorldPos = worldPos.xyz;
+
+          float dx = cos(x * 0.16 + uTime * 1.9) * 0.16 * 0.20 + cos((x * 0.12 - z * 0.15) + uTime * 2.4) * 0.12 * 0.09;
+          float dz = -sin(z * 0.21 + uTime * 1.6) * 0.21 * 0.16 - cos((x * 0.12 - z * 0.15) + uTime * 2.4) * 0.15 * 0.09;
+          vNormal = normalize(vec3(-dx, 1.0, -dz));
+
+          gl_Position = projectionMatrix * viewMatrix * worldPos;
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform vec3 uSunDir;
+        varying vec3 vWorldPos;
+        varying vec3 vNormal;
+        varying float vWaveH;
+
+        void main() {
+          vec3 N = normalize(vNormal);
+          // Fine surface ripple perturbation
+          float r1 = sin(vWorldPos.x * 1.4 + uTime * 3.1) * cos(vWorldPos.z * 1.5 - uTime * 2.4);
+          N = normalize(N + vec3(r1 * 0.08, 0.0, r1 * 0.08));
+
+          vec3 V = normalize(cameraPosition - vWorldPos);
+          float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.2);
+
+          // Depth gradient from shallow turquoise shore (+6) to deep sapphire ocean (-55)
+          float depthT = clamp((7.5 - vWorldPos.z) / 48.0, 0.0, 1.0);
+          vec3 shallowCol = vec3(0.08, 0.80, 0.84);
+          vec3 deepCol    = vec3(0.02, 0.24, 0.56);
+          vec3 waterCol = mix(shallowCol, deepCol, depthT);
+
+          // Sunlit crest shimmer & caustic sparkle
+          waterCol += vec3(0.05, 0.14, 0.16) * clamp(vWaveH * 2.0, 0.0, 1.0);
+
+          // Sky reflection via Fresnel
+          vec3 skyCol = vec3(0.55, 0.84, 0.99);
+          waterCol = mix(waterCol, skyCol, clamp(fresnel * 0.65, 0.0, 0.72));
+
+          // Specular sun glints
+          vec3 H = normalize(uSunDir + V);
+          float spec = pow(max(dot(N, H), 0.0), 96.0);
+          waterCol += vec3(1.0, 0.97, 0.82) * spec * 1.15;
+
+          // Shore foam near z ~ 5..8
+          float foamBand = smoothstep(3.0, 7.2, vWorldPos.z);
+          float foamWave = sin(vWorldPos.z * 2.8 - uTime * 3.2 + sin(vWorldPos.x * 0.3)) * 0.5 + 0.5;
+          float foam = foamBand * smoothstep(0.45, 0.85, foamWave);
+          waterCol = mix(waterCol, vec3(0.95, 0.99, 1.0), foam * 0.65);
+
+          float alpha = mix(0.74, 0.94, depthT);
+          gl_FragColor = vec4(waterCol, alpha);
+        }
+      `
+    });
+  }
+
   function createBeachWorld(scene) {
     scene.background = new THREE.Color(0x7dd3fc);
-    scene.fog = new THREE.FogExp2(0x93c5fd, 0.0052);
+    scene.fog = new THREE.FogExp2(0x93c5fd, 0.0046);
 
-    const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0xfde68a, 0.88);
+    const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0xfde68a, 0.92);
     scene.add(hemiLight);
 
-    const sunLight = new THREE.DirectionalLight(0xfffbeb, 1.25);
+    const sunLight = new THREE.DirectionalLight(0xfffbeb, 1.3);
     sunLight.position.set(35, 55, 25);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.width = 1024;
@@ -308,22 +494,24 @@
     sunLight.shadow.camera.bottom = -d;
     scene.add(sunLight);
 
+    // Sun Disc + Halo
     const sunDisc = new THREE.Mesh(
-      new THREE.SphereGeometry(5, 16, 16),
+      new THREE.SphereGeometry(5.5, 16, 16),
       new THREE.MeshBasicMaterial({ color: 0xfef08a })
     );
-    sunDisc.position.set(70, 75, -90);
+    sunDisc.position.set(68, 72, -95);
     scene.add(sunDisc);
 
-    // Beach & Seabed Terrain
-    const terrainGeo = new THREE.PlaneGeometry(170, 140, 72, 60);
+    // Realistic Sculpted Beach & Cliffs Terrain
+    const terrainGeo = new THREE.PlaneGeometry(180, 150, 90, 75);
     terrainGeo.rotateX(-Math.PI / 2);
     const pos = terrainGeo.attributes.position;
     const colors = [];
-    const cSand = new THREE.Color(0xfde68a);
-    const cWetSand = new THREE.Color(0xd9b36c);
-    const cSeabed = new THREE.Color(0x0ea5e9);
-    const cGrass = new THREE.Color(0x4ade80);
+    const cSand = new THREE.Color(0xf5dc93);
+    const cWetSand = new THREE.Color(0xcba35c);
+    const cSeabed = new THREE.Color(0x0284c7);
+    const cGrass = new THREE.Color(0x34a853);
+    const cRock = new THREE.Color(0x64748b);
 
     for (let i = 0; i < pos.count; i++) {
       const vx = pos.getX(i);
@@ -332,10 +520,12 @@
       const vy = getSandHeight(vx, vz);
       pos.setY(i, vy);
 
+      const shoreZ = getShoreZ(vx);
       let col = cSand;
-      if (vz < 5.5) col = cSeabed;
-      else if (vz < 9.5) col = cWetSand;
-      else if (vz > 32) col = cGrass;
+      if (vz < shoreZ - 1.2) col = cSeabed;
+      else if (vz < shoreZ + 2.5) col = cWetSand;
+      else if (Math.abs(vx) > 31 && vy > 2.2) col = cRock;
+      else if (vz > 28) col = cGrass.clone().lerp(cSand, Math.max(0, 1 - (vz - 28) / 8));
       colors.push(col.r, col.g, col.b);
     }
     terrainGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
@@ -343,46 +533,39 @@
 
     const terrainMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      roughness: 0.92,
+      roughness: 0.9,
       flatShading: true
     });
     const terrain = new THREE.Mesh(terrainGeo, terrainMat);
     terrain.receiveShadow = true;
     scene.add(terrain);
 
-    // Animated Ocean Water
-    const oceanGeo = new THREE.PlaneGeometry(240, 140, 56, 38);
+    // Ocean Mesh (supports PEAK shader vs Fast Chromebook material)
+    const oceanGeo = new THREE.PlaneGeometry(240, 140, 84, 56);
     oceanGeo.rotateX(-Math.PI / 2);
     const oceanPos = oceanGeo.attributes.position;
     for (let i = 0; i < oceanPos.count; i++) {
       oceanPos.setZ(i, oceanPos.getZ(i) - 62);
     }
-    const oceanMat = new THREE.MeshStandardMaterial({
+    const peakWaterMat = createPeakWaterMaterial();
+    const fastWaterMat = new THREE.MeshStandardMaterial({
       color: 0x06b6d4,
       emissive: 0x0284c7,
       emissiveIntensity: 0.18,
-      roughness: 0.18,
-      metalness: 0.1,
+      roughness: 0.25,
       transparent: true,
-      opacity: 0.84,
+      opacity: 0.85,
       flatShading: true
     });
-    const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
+    let waterQuality = 'high';
+    const oceanMesh = new THREE.Mesh(oceanGeo, peakWaterMat);
     oceanMesh.receiveShadow = true;
     scene.add(oceanMesh);
 
-    // Shore foam strip
-    const foamMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(170, 2.2, 24, 1),
-      new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.65 })
-    );
-    foamMesh.rotation.x = -Math.PI / 2;
-    foamMesh.position.set(0, 0.12, 7.2);
-    scene.add(foamMesh);
-
-    // Wooden Fishing Pier
+    // Wooden Fishing Pier with Railings & Crates
     const woodMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.85 });
     const darkWoodMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 });
+    const ropeMat = new THREE.MeshStandardMaterial({ color: 0xd6b48c, roughness: 0.9 });
 
     const pierGroup = new THREE.Group();
     const mainDeck = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.3, 36), woodMat);
@@ -406,16 +589,23 @@
 
     for (let z = 8; z >= -24; z -= 6.4) {
       for (const sx of [-2.3, 2.3]) {
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.25, 4.4, 8), darkWoodMat);
-        post.position.set(sx, 0.2, z);
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.25, 4.8, 8), darkWoodMat);
+        post.position.set(sx, 0.4, z);
         post.castShadow = true;
         pierGroup.add(post);
       }
     }
+    // Rope railings along pier walkway
+    for (const sx of [-2.3, 2.3]) {
+      const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 32, 6), ropeMat);
+      rope.rotation.x = Math.PI / 2;
+      rope.position.set(sx, 2.45, -8);
+      pierGroup.add(rope);
+    }
     for (const sx of [-6.0, 6.0]) {
       for (const sz of [-26.5, -32.5]) {
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.26, 4.8, 8), darkWoodMat);
-        post.position.set(sx, 0.4, sz);
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.26, 4.9, 8), darkWoodMat);
+        post.position.set(sx, 0.45, sz);
         post.castShadow = true;
         pierGroup.add(post);
       }
@@ -423,10 +613,43 @@
         new THREE.SphereGeometry(0.24, 8, 8),
         new THREE.MeshBasicMaterial({ color: 0xfef08a })
       );
-      lamp.position.set(sx, 2.95, -32.5);
+      lamp.position.set(sx, 3.0, -32.5);
       pierGroup.add(lamp);
     }
+    // Wooden bait crates on pier end
+    const crate = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.8, 1.1), darkWoodMat);
+    crate.position.set(-4.8, 2.08, -28.2);
+    crate.castShadow = true;
+    pierGroup.add(crate);
     scene.add(pierGroup);
+
+    // Coastal Rocks & Boulders for realistic terrain
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9, flatShading: true });
+    const rockCoords = [
+      [-28, 7.5, 2.2], [-33, 5.2, 3.0], [-25, 11.5, 1.4],
+      [27, 6.5, 2.4], [32, 8.8, 3.1], [35, 3.5, 2.0],
+      [-18, 2.5, 1.1], [19, 1.5, 1.2], [-44, 15, 3.8], [43, 18, 3.5]
+    ];
+    for (const [rx, rz, rs] of rockCoords) {
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(rs, 0), rockMat);
+      rock.position.set(rx, getSandHeight(rx, rz) + rs * 0.3, rz);
+      rock.scale.set(1.3, 0.72, 1.1);
+      rock.rotation.y = rx * 0.5;
+      rock.castShadow = true;
+      rock.receiveShadow = true;
+      scene.add(rock);
+    }
+
+    // Driftwood logs on the beach
+    const driftCoords = [[-9, 11.5, 0.4], [17, 11.0, -0.5], [25, 16.5, 0.9]];
+    for (const [dx, dz, rot] of driftCoords) {
+      const log = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.26, 2.8, 7), darkWoodMat);
+      log.position.set(dx, getSandHeight(dx, dz) + 0.16, dz);
+      log.rotation.z = Math.PI / 2;
+      log.rotation.y = rot;
+      log.castShadow = true;
+      scene.add(log);
+    }
 
     // Selling Area & Rod Shop Stalls
     const sellPos = new THREE.Vector3(-13, getSandHeight(-13, 15.5), 15.5);
@@ -453,11 +676,11 @@
     });
     scene.add(shopBooth.group);
 
-    // Palm Trees, Umbrellas, Lighthouse, Clouds
+    // Palm Trees, Umbrellas, Lighthouse, Campfire
     const palms = [];
     const palmCoords = [
       [-26, 17], [-32, 24], [-19, 27], [-7, 25],
-      [9, 26], [23, 22], [30, 17], [36, 26], [-42, 22]
+      [9, 26], [23, 22], [30, 17], [36, 26], [-42, 22], [41, 23]
     ];
     for (const [px, pz] of palmCoords) {
       const palm = createPalmTree(px, getSandHeight(px, pz), pz);
@@ -479,19 +702,17 @@
       scene.add(c);
     }
 
-    // ==============================================
-    // FORTNITE-STYLE BOOSTED FISHING SPOTS (Water Ripples!)
-    // ==============================================
+    // Fortnite-style Boosted Fishing Spots (Water Ripples)
     const SPOT_CANDIDATES = [
-      { x: -12, z: -3, zone: 'shore' },
-      { x: 14, z: -5, zone: 'shore' },
-      { x: -10, z: -18, zone: 'pier' },
-      { x: 11, z: -22, zone: 'pier' },
-      { x: -12, z: -39, zone: 'deep' },
-      { x: 10, z: -42, zone: 'deep' },
-      { x: 0, z: -45, zone: 'deep' },
-      { x: -24, z: -12, zone: 'pier' },
-      { x: 24, z: -15, zone: 'pier' }
+      { x: -12, z: -3 },
+      { x: 14, z: -5 },
+      { x: -10, z: -18 },
+      { x: 11, z: -22 },
+      { x: -12, z: -39 },
+      { x: 10, z: -42 },
+      { x: 0, z: -45 },
+      { x: -24, z: -12 },
+      { x: 24, z: -15 }
     ];
 
     const boostSpots = [];
@@ -513,7 +734,6 @@
         rings.push(ring);
       }
 
-      // Circling fish shadows / fins inside ripple pool
       const fins = [];
       for (let f = 0; f < 3; f++) {
         const fin = new THREE.Mesh(
@@ -525,7 +745,6 @@
         fins.push(fin);
       }
 
-      // Subtle splash glow orb
       const beacon = new THREE.Mesh(
         new THREE.CylinderGeometry(1.8, 2.4, 0.3, 16, 1, true),
         new THREE.MeshBasicMaterial({
@@ -539,7 +758,7 @@
       spotGroup.add(beacon);
 
       const cand = SPOT_CANDIDATES[i * 2];
-      spotGroup.position.set(cand.x, 0.14, cand.z);
+      spotGroup.position.set(cand.x, 0.16, cand.z);
       scene.add(spotGroup);
 
       boostSpots.push({
@@ -556,13 +775,11 @@
       const pick = SPOT_CANDIDATES[Math.floor(Math.random() * SPOT_CANDIDATES.length)];
       spot.x = pick.x + (Math.random() * 4 - 2);
       spot.z = pick.z + (Math.random() * 4 - 2);
-      spot.group.position.set(spot.x, 0.14, spot.z);
+      spot.group.position.set(spot.x, 0.16, spot.z);
       spot.timer = 45 + Math.random() * 25;
     }
 
-    // ==============================================
-    // WATER AIM RETICLE + BOBBER SPLASH RINGS
-    // ==============================================
+    // Aim Reticle
     const aimReticle = new THREE.Group();
     const aimOuter = new THREE.Mesh(
       new THREE.RingGeometry(0.65, 0.85, 24),
@@ -578,9 +795,7 @@
     aimReticle.visible = false;
     scene.add(aimReticle);
 
-    // ==============================================
-    // POOLED SAND FOOTPRINTS
-    // ==============================================
+    // Pooled Sand Footprints
     const footprintPool = [];
     const MAX_FOOTPRINTS = 84;
     let fpCursor = 0;
@@ -601,22 +816,20 @@
     }
 
     function addFootprint(x, z, rotY, isLeft) {
-      if (z < 6.8 || isOnPier(x, z)) return;
+      if (z < getShoreZ(x) + 0.4 || isOnPier(x, z)) return;
       const slot = footprintPool[fpCursor];
       fpCursor = (fpCursor + 1) % MAX_FOOTPRINTS;
       const sideOffset = isLeft ? -0.20 : 0.20;
       const fx = x + Math.cos(rotY) * sideOffset;
       const fz = z - Math.sin(rotY) * sideOffset;
-      slot.mesh.position.set(fx, getSandHeight(fx, fz) + 0.035, fz);
+      slot.mesh.position.set(fx, getSandHeight(fx, fz) + 0.04, fz);
       slot.mesh.rotation.y = rotY;
       slot.mesh.visible = true;
       slot.age = 0;
       slot.mat.opacity = 0.52;
     }
 
-    // ==============================================
-    // GLOWING CATCH CELEBRATION AURA & SPARKLES
-    // ==============================================
+    // Glowing Catch Celebration Aura
     const glowGroup = new THREE.Group();
     const glowBeam = new THREE.Mesh(
       new THREE.CylinderGeometry(1.1, 1.4, 7.5, 16, 1, true),
@@ -674,6 +887,10 @@
       aimInner,
       addFootprint,
       triggerCatchGlow,
+      setWaterQuality(mode) {
+        waterQuality = mode;
+        oceanMesh.material = mode === 'fast' ? fastWaterMat : peakWaterMat;
+      },
       getBoostAt(x, z) {
         for (let i = 0; i < boostSpots.length; i++) {
           const s = boostSpots[i];
@@ -687,18 +904,18 @@
         if (boostSpots[idx]) relocateSpot(boostSpots[idx]);
       },
       update(time, dt, playerPos) {
-        // Animate ocean waves
-        const arr = oceanGeo.attributes.position;
-        for (let i = 0; i < arr.count; i++) {
-          const vx = arr.getX(i);
-          const vz = arr.getZ(i);
-          const wave = Math.sin(vx * 0.14 + time * 1.9) * 0.18 + Math.cos(vz * 0.18 + time * 1.5) * 0.15;
-          arr.setY(i, wave);
+        if (waterQuality === 'high') {
+          peakWaterMat.uniforms.uTime.value = time;
+        } else {
+          // Fast lightweight wave animation for Chromebook mode
+          const arr = oceanGeo.attributes.position;
+          for (let i = 0; i < arr.count; i++) {
+            const vx = arr.getX(i);
+            const vz = arr.getZ(i);
+            arr.setY(i, Math.sin(vx * 0.14 + time * 1.9) * 0.16 + Math.cos(vz * 0.18 + time * 1.5) * 0.13);
+          }
+          arr.needsUpdate = true;
         }
-        arr.needsUpdate = true;
-
-        foamMesh.position.z = 7.1 + Math.sin(time * 1.6) * 0.65;
-        foamMesh.material.opacity = 0.45 + Math.sin(time * 1.6) * 0.2;
 
         for (let i = 0; i < palms.length; i++) {
           palms[i].crown.rotation.z = Math.sin(time * 1.2 + i) * 0.06;
@@ -713,7 +930,6 @@
           if (c.position.x > 85) c.position.x = -85;
         }
 
-        // Animate Fortnite-style water ripple spots
         for (let i = 0; i < boostSpots.length; i++) {
           const s = boostSpots[i];
           s.timer -= dt;
@@ -734,18 +950,13 @@
           }
         }
 
-        // Fade footprints
         for (const fp of footprintPool) {
           if (!fp.mesh.visible) continue;
           fp.age += dt;
-          if (fp.age >= 9.0) {
-            fp.mesh.visible = false;
-          } else {
-            fp.mat.opacity = 0.52 * (1 - fp.age / 9.0);
-          }
+          if (fp.age >= 9.0) fp.mesh.visible = false;
+          else fp.mat.opacity = 0.52 * (1 - fp.age / 9.0);
         }
 
-        // Animate Catch Glow Aura
         if (glowTimer > 0) {
           glowTimer -= dt;
           if (playerPos) glowGroup.position.set(playerPos.x, playerPos.y, playerPos.z);
@@ -765,7 +976,7 @@
         }
       },
       getWaveHeightAt(x, z, time) {
-        return Math.sin(x * 0.14 + time * 1.9) * 0.18 + Math.cos(z * 0.18 + time * 1.5) * 0.15;
+        return Math.sin(x * 0.16 + time * 1.9) * 0.20 + Math.cos(z * 0.21 + time * 1.6) * 0.16;
       }
     };
   }
@@ -956,9 +1167,11 @@
     createFishermanModel,
     createFishMesh,
     createNameSprite,
+    createChatBubbleSprite,
     createSignSprite,
     getGroundHeight,
     getSandHeight,
+    getShoreZ,
     getFishingZone,
     isOnPier
   };
