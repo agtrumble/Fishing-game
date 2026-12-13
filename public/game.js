@@ -73,6 +73,13 @@
   }
 
   let audioCtx = null;
+  let isOwner = false;
+  let ownerFlying = false;
+  let showOwnerTag = true;
+  let serverBans = [];
+  let isBanned = false;
+  let started = false;
+
   function ensureAudio() {
     if (!settings.sound && !settings.music) return;
     if (!audioCtx) {
@@ -348,6 +355,9 @@
     if (typeof srv.luckBonus === 'number') {
       profile.luckBonus = srv.luckBonus;
     }
+    if (srv.shirtColor) profile.shirtColor = srv.shirtColor;
+    if (srv.hatColor) profile.hatColor = srv.hatColor;
+    if (srv.pantsColor) profile.pantsColor = srv.pantsColor;
     applyProfileVisuals();
     saveProfile(false);
     refreshHud();
@@ -476,14 +486,8 @@
   let catchPropTimer = 0;
 
   // =============================================
-  // OWNER & BAN STATE
+  // OWNER & BAN HELPERS
   // =============================================
-  let isOwner = false;
-  let ownerFlying = false;
-  let showOwnerTag = true;
-  let serverBans = [];
-  let isBanned = false;
-
   function showBannedScreen(reason, appealStatus) {
     isBanned = true;
     syncMusicState();
@@ -592,12 +596,141 @@
   let serverLeaderboards = { topMoney: [], topFish: [] };
   let activeLbTab = 'money';
 
+  let authMode = 'login';
+  let pendingAuth = null; // { mode, name, password }
+  let sessionAuthProof = '';
+  let authFallbackTimer = null;
+
+  function simpleLocalHash(pw, salt) {
+    const str = String(salt || '') + ':' + String(pw || '');
+    let h1 = 0x811c9dc5;
+    let h2 = 0x9e3779b9;
+    for (let i = 0; i < str.length; i++) {
+      const ch = str.charCodeAt(i);
+      h1 ^= ch;
+      h1 = Math.imul(h1, 0x01000193);
+      h2 ^= ch + i;
+      h2 = Math.imul(h2, 0x85ebca6b);
+    }
+    return (h1 >>> 0).toString(16) + '_' + (h2 >>> 0).toString(16);
+  }
+
+  function showAuthError(msg) {
+    const el = document.getElementById('auth-error');
+    if (!el) return;
+    if (msg) {
+      el.textContent = msg;
+      el.style.display = 'block';
+    } else {
+      el.textContent = '';
+      el.style.display = 'none';
+    }
+  }
+
+  function setPlayBtnLoading(loading) {
+    const btn = document.getElementById('btn-play');
+    if (!btn) return;
+    btn.disabled = loading;
+    if (loading) {
+      btn.textContent = '⏳ Connecting...';
+    } else {
+      btn.textContent = authMode === 'register'
+        ? '✨ Create Account & Hit the Beach!'
+        : '🌊 Log In & Hit the Beach!';
+    }
+  }
+
+  function sendJoinPayload(mode, password, authProof, overrideName) {
+    const useName = overrideName || profile.name;
+    const isFreshRegister = mode === 'register';
+    const sendProfile = isFreshRegister ? defaultProfile(useName) : profile;
+    const best = isFreshRegister
+      ? { bestKg: 0, bestFishName: '', bestRarity: 'Common' }
+      : getPersonalBestFish();
+    sendNet({
+      type: 'join',
+      authMode: mode,
+      password: password || '',
+      authProof: authProof || '',
+      clientToken,
+      name: useName,
+      shirtColor: sendProfile.shirtColor,
+      hatColor: sendProfile.hatColor,
+      pantsColor: sendProfile.pantsColor,
+      hatId: sendProfile.equippedHatId,
+      accessoryId: sendProfile.equippedAccessoryId,
+      ownerTexture: isOwner ? (sendProfile.ownerTexture || 'none') : 'none',
+      showOwnerTag,
+      rodId: sendProfile.equippedRodId,
+      x: playerState.x,
+      y: playerState.y,
+      z: playerState.z,
+      rotY: playerState.rotY,
+      money: sendProfile.money,
+      biggestKg: best.bestKg,
+      biggestFishName: best.bestFishName,
+      biggestRarity: best.bestRarity,
+      profileData: {
+        money: sendProfile.money,
+        luckBonus: sendProfile.luckBonus,
+        ownedRods: sendProfile.ownedRods.filter((r) => !getRodById(r).ownerOnly),
+        equippedRodId: getRodById(sendProfile.equippedRodId).ownerOnly ? 'driftwood' : sendProfile.equippedRodId,
+        ownedOutfits: sendProfile.ownedOutfits.filter((o) => !getOutfitById(o).ownerOnly),
+        equippedOutfitId: getOutfitById(sendProfile.equippedOutfitId).ownerOnly ? 'beach_starter' : sendProfile.equippedOutfitId,
+        ownedHats: sendProfile.ownedHats,
+        equippedHatId: sendProfile.equippedHatId,
+        ownedAccessories: sendProfile.ownedAccessories,
+        equippedAccessoryId: sendProfile.equippedAccessoryId,
+        shirtColor: sendProfile.shirtColor,
+        hatColor: sendProfile.hatColor,
+        pantsColor: sendProfile.pantsColor,
+        bucket: sendProfile.bucket,
+        indexStats: sendProfile.indexStats
+      }
+    });
+  }
+
   function scheduleReconnect() {
     if (reconnectTimer || window.location.protocol === 'file:' || (!started && !isBanned)) return;
     reconnectTimer = setTimeout(() => {
       reconnectTimer = null;
       if (!isOnline && (started || isBanned)) connectMultiplayer();
     }, 4000);
+  }
+
+  function finishOfflineAuth(mode, cleanName, pw) {
+    const key = cleanName.toLowerCase();
+    const existing = accountsMap[key];
+    if (mode === 'register') {
+      if (existing && existing.localPwHash) {
+        setPlayBtnLoading(false);
+        showAuthError('That username already exists locally! Switch to Log In or pick another username.');
+        return false;
+      }
+      switchAccountByName(cleanName);
+      profile.localPwHash = simpleLocalHash(pw, key);
+      saveProfile(false);
+    } else {
+      if (existing && existing.localPwHash && existing.localPwHash !== simpleLocalHash(pw, key)) {
+        setPlayBtnLoading(false);
+        showAuthError('Incorrect password for that local account!');
+        return false;
+      }
+      switchAccountByName(cleanName);
+      if (!profile.localPwHash) {
+        profile.localPwHash = simpleLocalHash(pw, key);
+        saveProfile(false);
+      }
+    }
+    pendingAuth = null;
+    started = true;
+    setPlayBtnLoading(false);
+    showAuthError('');
+    refreshHud();
+    closeAllModals();
+    updateLocalLeaderboards();
+    syncMusicState();
+    return true;
   }
 
   function connectMultiplayer() {
@@ -618,7 +751,12 @@
     } catch (_) {
       setConnStatus(false, 'Offline Solo Mode — retrying...');
       updateLocalLeaderboards();
-      scheduleReconnect();
+      if (pendingAuth) {
+        const pa = pendingAuth;
+        finishOfflineAuth(pa.mode, pa.name, pa.password);
+      } else {
+        scheduleReconnect();
+      }
       return;
     }
 
@@ -628,46 +766,18 @@
         clearTimeout(reconnectTimer);
         reconnectTimer = null;
       }
+      if (authFallbackTimer) {
+        clearTimeout(authFallbackTimer);
+        authFallbackTimer = null;
+      }
       setConnStatus(true, 'Online · Simple Fishing');
-      const best = getPersonalBestFish();
-      ws.send(JSON.stringify({
-        type: 'join',
-        clientToken,
-        name: profile.name,
-        shirtColor: profile.shirtColor,
-        hatColor: profile.hatColor,
-        pantsColor: profile.pantsColor,
-        hatId: profile.equippedHatId,
-        accessoryId: profile.equippedAccessoryId,
-        ownerTexture: isOwner ? (profile.ownerTexture || 'none') : 'none',
-        showOwnerTag,
-        rodId: profile.equippedRodId,
-        x: playerState.x,
-        y: playerState.y,
-        z: playerState.z,
-        rotY: playerState.rotY,
-        money: profile.money,
-        biggestKg: best.bestKg,
-        biggestFishName: best.bestFishName,
-        biggestRarity: best.bestRarity,
-        profileData: {
-          money: profile.money,
-          luckBonus: profile.luckBonus,
-          ownedRods: profile.ownedRods.filter((r) => !getRodById(r).ownerOnly),
-          equippedRodId: getRodById(profile.equippedRodId).ownerOnly ? 'driftwood' : profile.equippedRodId,
-          ownedOutfits: profile.ownedOutfits.filter((o) => !getOutfitById(o).ownerOnly),
-          equippedOutfitId: getOutfitById(profile.equippedOutfitId).ownerOnly ? 'beach_starter' : profile.equippedOutfitId,
-          ownedHats: profile.ownedHats,
-          equippedHatId: profile.equippedHatId,
-          ownedAccessories: profile.ownedAccessories,
-          equippedAccessoryId: profile.equippedAccessoryId,
-          shirtColor: profile.shirtColor,
-          hatColor: profile.hatColor,
-          pantsColor: profile.pantsColor,
-          bucket: profile.bucket,
-          indexStats: profile.indexStats
-        }
-      }));
+      if (pendingAuth) {
+        sendJoinPayload(pendingAuth.mode, pendingAuth.password, '', pendingAuth.name);
+      } else if (sessionAuthProof) {
+        sendJoinPayload('reconnect', '', sessionAuthProof);
+      } else if (isBanned) {
+        sendJoinPayload('reconnect', '', '');
+      }
     });
 
     ws.addEventListener('message', (ev) => {
@@ -681,14 +791,24 @@
       setConnStatus(false, 'Reconnecting...');
       for (const id of remotePlayers.keys()) removeRemotePlayer(id);
       updateLocalLeaderboards();
-      scheduleReconnect();
+      if (pendingAuth && !started) {
+        const pa = pendingAuth;
+        finishOfflineAuth(pa.mode, pa.name, pa.password);
+      } else {
+        scheduleReconnect();
+      }
     });
 
     ws.addEventListener('error', () => {
       isOnline = false;
-      setConnStatus(false, 'Offline Solo Mode — retrying...');
+      setConnStatus(false, 'Offline Solo Mode');
       updateLocalLeaderboards();
-      scheduleReconnect();
+      if (pendingAuth && !started) {
+        const pa = pendingAuth;
+        finishOfflineAuth(pa.mode, pa.name, pa.password);
+      } else {
+        scheduleReconnect();
+      }
     });
   }
 
@@ -702,7 +822,28 @@
     switch (msg.type) {
       case 'welcome':
         myNetId = msg.id;
-        if (msg.savedProfile) mergeServerProfile(msg.savedProfile);
+        if (msg.authProof) sessionAuthProof = msg.authProof;
+        if (pendingAuth) {
+          const authName = msg.name || pendingAuth.name;
+          switchAccountByName(authName);
+          profile.localPwHash = simpleLocalHash(pendingAuth.password, authName.toLowerCase());
+          pendingAuth = null;
+        }
+        if (authFallbackTimer) {
+          clearTimeout(authFallbackTimer);
+          authFallbackTimer = null;
+        }
+        started = true;
+        setPlayBtnLoading(false);
+        showAuthError('');
+        if (msg.savedProfile) {
+          mergeServerProfile(msg.savedProfile);
+        } else {
+          saveProfile(false);
+        }
+        refreshHud();
+        document.getElementById('modal-start').classList.remove('open');
+        syncMusicState();
         if (Array.isArray(msg.players)) {
           for (const p of msg.players) upsertRemotePlayer(p);
         }
@@ -710,6 +851,16 @@
           serverLeaderboards = msg.leaderboards;
           renderLeaderboard();
         }
+        break;
+      case 'auth_error':
+        if (authFallbackTimer) {
+          clearTimeout(authFallbackTimer);
+          authFallbackTimer = null;
+        }
+        pendingAuth = null;
+        setPlayBtnLoading(false);
+        showAuthError(msg.message || 'Authentication failed.');
+        document.getElementById('modal-start').classList.add('open');
         break;
       case 'player_join':
         if (msg.player && msg.player.id !== myNetId) {
@@ -848,6 +999,8 @@
         hideBannedScreen();
         showCenterToast('You have been unbanned! Welcome back to the beach!', 'Rare', true);
         started = false;
+        setPlayBtnLoading(false);
+        showAuthError('');
         document.getElementById('modal-start').classList.add('open');
         break;
     }
@@ -963,7 +1116,6 @@
   let isRightDragging = false;
   let lastMouseX = 0;
   let lastMouseY = 0;
-  let started = false;
   let secretComboBuf = '';
 
   function isModalOpen() {
@@ -2147,6 +2299,9 @@
       document.exitPointerLock();
     }
     document.querySelectorAll('.modal-backdrop').forEach((m) => m.classList.remove('open'));
+    if (!started && !isBanned) {
+      document.getElementById('modal-start').classList.add('open');
+    }
   }
 
   function escapeHtml(str) {
@@ -2160,51 +2315,89 @@
   }
 
   // =============================================
-  // START & BUTTON BINDINGS
+  // START / LOGIN & CREATE ACCOUNT BINDINGS
   // =============================================
   const nameInput = document.getElementById('input-name');
-  nameInput.value = profile.name;
+  const pwInput = document.getElementById('input-password');
+  const pwConfirmInput = document.getElementById('input-password-confirm');
+  const confirmPwGroup = document.getElementById('confirm-pw-group');
 
-  document.getElementById('btn-play').onclick = () => {
+  function setAuthMode(mode) {
+    authMode = mode === 'register' ? 'register' : 'login';
+    document.querySelectorAll('.tab-btn[data-auth]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.auth === authMode);
+    });
+    confirmPwGroup.style.display = authMode === 'register' ? 'block' : 'none';
+    pwInput.autocomplete = authMode === 'register' ? 'new-password' : 'current-password';
+    showAuthError('');
+    setPlayBtnLoading(false);
+  }
+
+  document.querySelectorAll('.tab-btn[data-auth]').forEach((btn) => {
+    btn.onclick = () => setAuthMode(btn.dataset.auth);
+  });
+
+  if (Object.keys(accountsMap).length > 0) {
+    nameInput.value = profile.name;
+    setAuthMode('login');
+  } else {
+    nameInput.value = '';
+    setAuthMode('register');
+  }
+
+  function submitAuthForm() {
     ensureAudio();
-    const entered = nameInput.value.trim().slice(0, 18) || profile.name;
-    if (entered.toLowerCase() !== profile.name.toLowerCase()) {
-      switchAccountByName(entered);
-    } else {
-      profile.name = entered;
-      saveProfile(false);
-    }
-    refreshHud();
-    closeAllModals();
+    showAuthError('');
+    const cleanName = nameInput.value.replace(/[^\w\s-]/g, '').trim().slice(0, 18);
+    const pw = pwInput.value;
+    const pwConfirm = pwConfirmInput.value;
 
-    if (!started) {
-      started = true;
-      connectMultiplayer();
-    } else if (isOnline) {
-      const best = getPersonalBestFish();
-      sendNet({
-        type: 'join',
-        clientToken,
-        name: profile.name,
-        shirtColor: profile.shirtColor,
-        hatColor: profile.hatColor,
-        pantsColor: profile.pantsColor,
-        hatId: profile.equippedHatId,
-        accessoryId: profile.equippedAccessoryId,
-        ownerTexture: isOwner ? (profile.ownerTexture || 'none') : 'none',
-        showOwnerTag,
-        rodId: profile.equippedRodId,
-        x: playerState.x,
-        y: playerState.y,
-        z: playerState.z,
-        rotY: playerState.rotY,
-        money: profile.money,
-        biggestKg: best.bestKg,
-        biggestFishName: best.bestFishName,
-        biggestRarity: best.bestRarity
-      });
+    if (cleanName.length < 2) {
+      showAuthError('Username must be at least 2 characters (letters, numbers, spaces, _ or -).');
+      return;
     }
-  };
+    if (pw.length < 4) {
+      showAuthError('Password must be at least 4 characters long.');
+      return;
+    }
+    if (authMode === 'register' && pw !== pwConfirm) {
+      showAuthError('Passwords do not match! Please re-enter them.');
+      return;
+    }
+
+    if (window.location.protocol === 'file:') {
+      finishOfflineAuth(authMode, cleanName, pw);
+      return;
+    }
+
+    pendingAuth = { mode: authMode, name: cleanName, password: pw };
+    setPlayBtnLoading(true);
+
+    if (authFallbackTimer) clearTimeout(authFallbackTimer);
+    authFallbackTimer = setTimeout(() => {
+      authFallbackTimer = null;
+      if (pendingAuth && !isOnline && !started) {
+        const pa = pendingAuth;
+        finishOfflineAuth(pa.mode, pa.name, pa.password);
+      }
+    }, 3500);
+
+    if (isOnline) {
+      sendJoinPayload(pendingAuth.mode, pendingAuth.password, '', pendingAuth.name);
+    } else {
+      connectMultiplayer();
+    }
+  }
+
+  document.getElementById('btn-play').onclick = submitAuthForm;
+  [nameInput, pwInput, pwConfirmInput].forEach((inp) => {
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        submitAuthForm();
+      }
+    });
+  });
 
   document.getElementById('ban-appeal-btn').onclick = () => {
     const input = document.getElementById('ban-appeal-input');
@@ -2285,6 +2478,9 @@
   document.getElementById('set-switch-acct').onclick = () => {
     closeAllModals();
     nameInput.value = profile.name;
+    pwInput.value = '';
+    pwConfirmInput.value = '';
+    setAuthMode('login');
     document.getElementById('modal-start').classList.add('open');
   };
 

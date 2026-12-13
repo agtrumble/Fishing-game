@@ -114,22 +114,35 @@
     </div>
   </div>
 
-  <!-- Start / Profile Modal -->
+  <!-- Start / Login & Create Account Modal -->
   <div id="modal-start" class="modal-backdrop open">
     <div class="modal-card compact">
       <div class="modal-head">
         <h2>🎣 Simple Fishing</h2>
       </div>
       <div class="modal-body">
-        <p style="margin-top:0;color:#cbd5e1;font-size:13.5px;line-height:1.5;">
-          Aim into sparkling ripple spots, nail the green cast bar, walk while reeling, buy cool outfits &amp; rods, unlock the Fish Index, and top the <strong>$</strong> &amp; <strong>kg</strong> leaderboards!
-        </p>
-        <div class="form-group">
-          <label for="input-name">Account / Fisherman Name (syncs your progress)</label>
-          <input id="input-name" class="text-input" type="text" maxlength="18" placeholder="Captain Bob" />
+        <div class="safety-warning">
+          <strong>⚠️ Safety Warning:</strong> Do <strong>NOT</strong> put your real name or any personal info. <strong>NEVER</strong> share your password with anyone!
         </div>
-        <button id="btn-play" class="btn-action green" style="width:100%;padding:12px;font-size:16px;margin-top:6px;">
-          🌊 Hit the Beach!
+        <div class="auth-tabs">
+          <button class="tab-btn active" data-auth="login">🔑 Log In</button>
+          <button class="tab-btn" data-auth="register">✨ Create Account</button>
+        </div>
+        <div class="form-group">
+          <label for="input-name">Username</label>
+          <input id="input-name" class="text-input" type="text" maxlength="18" autocomplete="username" placeholder="CaptainBob99" />
+        </div>
+        <div class="form-group">
+          <label for="input-password">Password</label>
+          <input id="input-password" class="text-input" type="password" maxlength="40" autocomplete="current-password" placeholder="At least 4 characters" />
+        </div>
+        <div class="form-group" id="confirm-pw-group" style="display:none;">
+          <label for="input-password-confirm">Confirm Password</label>
+          <input id="input-password-confirm" class="text-input" type="password" maxlength="40" autocomplete="new-password" placeholder="Re-enter your password" />
+        </div>
+        <div id="auth-error" class="auth-error"></div>
+        <button id="btn-play" class="btn-action green" style="width:100%;padding:12px;font-size:16px;margin-top:4px;">
+          🌊 Log In &amp; Hit the Beach!
         </button>
       </div>
     </div>
