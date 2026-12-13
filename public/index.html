@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>How to Fish: Sunny Beach (3D Multiplayer)</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <div id="hud">
+    <!-- Top Left: Player Stats -->
+    <div id="top-left" class="hud-panel">
+      <div class="stat-row">
+        <span id="hud-name" style="font-weight:800;font-size:16px;">Angler</span>
+        <span id="hud-money" class="money-val">$0</span>
+      </div>
+      <div class="stat-row">
+        <span style="color:var(--muted);">Rod:</span>
+        <span id="hud-rod" class="rod-badge">Flimsy Driftwood Rod</span>
+      </div>
+      <div class="stat-row">
+        <span style="color:var(--muted);">Bucket: <strong id="hud-bucket" style="color:#fff;">0</strong> fish</span>
+        <span id="hud-zone" class="zone-pill">Beach</span>
+      </div>
+      <div class="conn-status">
+        <span id="conn-dot" class="dot offline"></span>
+        <span id="conn-text">Connecting...</span>
+      </div>
+    </div>
+
+    <!-- Top Right: Dual Leaderboards ($ & kg) -->
+    <div id="leaderboard-panel" class="hud-panel">
+      <div class="lb-header">
+        <span class="lb-title">🏆 LEADERBOARDS</span>
+        <button id="lb-toggle" class="close-btn" style="width:26px;height:26px;font-size:13px;" title="Toggle [L]">–</button>
+      </div>
+      <div class="lb-body">
+        <div class="lb-tabs">
+          <button class="tab-btn active" data-lb="money">💰 Most Money ($)</button>
+          <button class="tab-btn" data-lb="fish">🐟 Biggest Fish (kg)</button>
+        </div>
+        <ul id="lb-list" class="lb-list"></ul>
+      </div>
+    </div>
+
+    <!-- Center Prompt & Bite Alert -->
+    <div id="center-prompt"></div>
+    <div id="bite-alert">❗ BITE! CLICK TO REEL! ❗</div>
+
+    <!-- Cast Power Meter -->
+    <div id="cast-power-wrap" class="hud-panel">
+      <div class="cast-label">Charging Cast Power...</div>
+      <div class="cast-track"><div id="cast-fill"></div></div>
+    </div>
+
+    <!-- Fisch-Style Click/Hold Reeling Bar -->
+    <div id="fisch-minigame" class="hud-panel">
+      <div class="fisch-header">
+        <span class="fisch-instruction">🎣 HOLD CLICK or SPACE to move bar right — keep fish inside!</span>
+        <span id="fisch-warning" class="fisch-warning">⚠ HEAVY CATCH!</span>
+      </div>
+      <div id="fisch-track">
+        <div id="fisch-control-bar"></div>
+        <div id="fisch-fish-icon">🐟</div>
+      </div>
+      <div class="fisch-progress-track">
+        <div id="fisch-progress-fill"></div>
+      </div>
+    </div>
+
+    <!-- Catch Banner -->
+    <div id="catch-toast" class="hud-panel"></div>
+
+    <!-- Bottom Center Action Buttons -->
+    <div id="bottom-bar" class="hud-panel">
+      <button id="btn-cast" class="hud-btn primary">🎣 Cast / Reel</button>
+      <button id="btn-sell" class="hud-btn">💰 Sell Area <span class="kbd">F</span></button>
+      <button id="btn-shop" class="hud-btn">🛒 Rod Shop <span class="kbd">F</span></button>
+      <button id="btn-index" class="hud-btn">📖 Fish Index <span class="kbd">I</span></button>
+      <button id="btn-look" class="hud-btn" title="Trackpad / Mouse Look Lock [C]">🎥 Look <span class="kbd">C</span></button>
+      <button id="btn-quality" class="hud-btn" title="Toggle Chromebook Fast / High Graphics">⚙️ Quality</button>
+      <button id="btn-customize" class="hud-btn">🧢 Outfit</button>
+    </div>
+
+    <!-- Bottom Left: Multiplayer Chat -->
+    <div id="chat-box" class="hud-panel">
+      <div id="chat-messages"></div>
+      <input id="chat-input" type="text" maxlength="160" placeholder="Press Enter to chat..." />
+    </div>
+
+    <!-- Bottom Right: Controls -->
+    <div id="controls-hint" class="hud-panel">
+      <strong>Controls:</strong><br/>
+      • <strong>WASD</strong> Move · <strong>Shift</strong> Sprint · <strong>Space</strong> Jump<br/>
+      • <strong>C</strong> Lock Trackpad/Mouse Look · or <strong>Q/E</strong> · <strong>Right-Drag</strong><br/>
+      • <strong>Hold Left-Click</strong> (or Cast btn) near water to Cast<br/>
+      • <strong>Hold Click/Space</strong> in Reel Bar to catch!<br/>
+      • Walk to <strong>Market</strong> or <strong>Shop</strong> + press <strong>F</strong>
+    </div>
+  </div>
+
+  <!-- Start / Character Customizer Modal -->
+  <div id="modal-start" class="modal-backdrop open">
+    <div class="modal-card compact">
+      <div class="modal-head">
+        <h2>🏖️ How to Fish: Sunny Beach</h2>
+      </div>
+      <div class="modal-body">
+        <p style="margin-top:0;color:#cbd5e1;font-size:13.5px;line-height:1.5;">
+          Pure 3D beach fishing—no guns, just rods, waves, a Fisch-style click-bar minigame, rod upgrades, Fish Index, and live <strong>$</strong> &amp; <strong>kg</strong> leaderboards!
+        </p>
+        <div class="form-group">
+          <label for="input-name">Fisherman Name</label>
+          <input id="input-name" class="text-input" type="text" maxlength="18" placeholder="Captain Bob" />
+        </div>
+        <div class="form-group">
+          <label>Hoodie / Shirt Color</label>
+          <div id="swatches-shirt" class="swatch-row"></div>
+        </div>
+        <div class="form-group">
+          <label>Bucket Hat Color</label>
+          <div id="swatches-hat" class="swatch-row"></div>
+        </div>
+        <button id="btn-play" class="btn-action green" style="width:100%;padding:12px;font-size:16px;margin-top:6px;">
+          🌊 Hit the Beach!
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Rod Shop Modal -->
+  <div id="modal-shop" class="modal-backdrop">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>🛒 Beach Tackle &amp; Rod Shop</h2>
+        <button class="close-btn" data-close="modal-shop">✕</button>
+      </div>
+      <div class="modal-body">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+          <span style="color:#cbd5e1;font-size:13px;">Higher <strong>Control</strong> = wider bar · Higher <strong>Resilience</strong> = calmer fish</span>
+          <span style="font-weight:800;color:var(--green);font-size:18px;">Cash: <span id="shop-cash">$0</span></span>
+        </div>
+        <div id="shop-grid" class="grid-cards"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Selling Area Modal -->
+  <div id="modal-sell" class="modal-backdrop">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>💰 Fresh Catch Market (Selling Area)</h2>
+        <button class="close-btn" data-close="modal-sell">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="sell-summary">
+          <div>
+            <div style="font-size:13px;color:#cbd5e1;">Bucket Value (Unlocked Fish)</div>
+            <div id="sell-total-val" style="font-size:22px;font-weight:900;color:var(--green);">$0</div>
+          </div>
+          <button id="btn-sell-all" class="btn-action green" style="padding:10px 18px;font-size:14px;">
+            💵 Sell All Unlocked Fish
+          </button>
+        </div>
+        <div id="sell-grid" class="grid-cards"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Fish Index Modal -->
+  <div id="modal-index" class="modal-backdrop">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>📖 Fish Index (<span id="index-progress">0/20</span> Discovered)</h2>
+        <button class="close-btn" data-close="modal-index">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="index-grid" class="grid-cards"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
+  <script src="./gameData.js"></script>
+  <script src="./world.js"></script>
+  <script src="./game.js"></script>
+</body>
+</html>

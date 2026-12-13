@@ -1,0 +1,20 @@
+{
+  "name": "how-to-fish-beach",
+  "version": "1.0.0",
+  "description": "3D multiplayer beach fishing game inspired by How to Fish (no guns, just fishing) with a Fisch-style click/hold reel bar, rod shop, fish index, selling area, and money/weight leaderboards.",
+  "main": "server.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js"
+  },
+  "keywords": [
+    "fishing",
+    "threejs",
+    "multiplayer",
+    "websocket",
+    "3d-game"
+  ],
+  "license": "MIT"
+}
