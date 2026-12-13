@@ -603,7 +603,9 @@
         uShallowCol: { value: new THREE.Color(0.08, 0.80, 0.84) },
         uDeepCol: { value: new THREE.Color(0.02, 0.24, 0.56) },
         uSkyCol: { value: new THREE.Color(0.55, 0.84, 0.99) },
-        uSunCol: { value: new THREE.Color(1.0, 0.97, 0.82) }
+        uSunCol: { value: new THREE.Color(1.0, 0.97, 0.82) },
+        uFogCol: { value: new THREE.Color(0x93c5fd) },
+        uFogDensity: { value: 0.0052 }
       },
       vertexShader: `
         uniform float uTime;
@@ -616,17 +618,19 @@
           float x = worldPos.x;
           float z = worldPos.z;
 
+          // Fade wave height smoothly near the outer LOD boundary so it joins the far ocean seamlessly
+          float edgeFade = smoothstep(126.0, 96.0, abs(x)) * smoothstep(-115.0, -85.0, z);
           float w1 = sin(x * 0.16 + uTime * 1.9) * 0.20;
           float w2 = cos(z * 0.21 + uTime * 1.6) * 0.16;
           float w3 = sin((x * 0.12 - z * 0.15) + uTime * 2.4) * 0.09;
-          float h = w1 + w2 + w3;
+          float h = (w1 + w2 + w3) * edgeFade;
 
           worldPos.y += h;
           vWaveH = h;
           vWorldPos = worldPos.xyz;
 
-          float dx = cos(x * 0.16 + uTime * 1.9) * 0.16 * 0.20 + cos((x * 0.12 - z * 0.15) + uTime * 2.4) * 0.12 * 0.09;
-          float dz = -sin(z * 0.21 + uTime * 1.6) * 0.21 * 0.16 - cos((x * 0.12 - z * 0.15) + uTime * 2.4) * 0.15 * 0.09;
+          float dx = (cos(x * 0.16 + uTime * 1.9) * 0.16 * 0.20 + cos((x * 0.12 - z * 0.15) + uTime * 2.4) * 0.12 * 0.09) * edgeFade;
+          float dz = (-sin(z * 0.21 + uTime * 1.6) * 0.21 * 0.16 - cos((x * 0.12 - z * 0.15) + uTime * 2.4) * 0.15 * 0.09) * edgeFade;
           vNormal = normalize(vec3(-dx, 1.0, -dz));
 
           gl_Position = projectionMatrix * viewMatrix * worldPos;
@@ -639,18 +643,24 @@
         uniform vec3 uDeepCol;
         uniform vec3 uSkyCol;
         uniform vec3 uSunCol;
+        uniform vec3 uFogCol;
+        uniform float uFogDensity;
         varying vec3 vWorldPos;
         varying vec3 vNormal;
         varying float vWaveH;
 
         void main() {
+          vec3 toCam = cameraPosition - vWorldPos;
+          float dist = length(toCam);
+          vec3 V = toCam / max(dist, 0.001);
+
           vec3 N = normalize(vNormal);
-          float r1 = sin(vWorldPos.x * 1.4 + uTime * 3.1) * cos(vWorldPos.z * 1.5 - uTime * 2.4);
-          N = normalize(N + vec3(r1 * 0.08, 0.0, r1 * 0.08));
+          if (dist < 110.0) {
+            float r1 = sin(vWorldPos.x * 1.4 + uTime * 3.1) * cos(vWorldPos.z * 1.5 - uTime * 2.4);
+            N = normalize(N + vec3(r1 * 0.08, 0.0, r1 * 0.08));
+          }
 
-          vec3 V = normalize(cameraPosition - vWorldPos);
           float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.2);
-
           float depthT = clamp((7.5 - vWorldPos.z) / 48.0, 0.0, 1.0);
           vec3 waterCol = mix(uShallowCol, uDeepCol, depthT);
           waterCol += vec3(0.05, 0.12, 0.14) * clamp(vWaveH * 2.0, 0.0, 1.0);
@@ -660,13 +670,55 @@
           float spec = pow(max(dot(N, H), 0.0), 96.0);
           waterCol += uSunCol * spec * 1.15;
 
-          float foamBand = smoothstep(3.0, 7.2, vWorldPos.z);
-          float foamWave = sin(vWorldPos.z * 2.8 - uTime * 3.2 + sin(vWorldPos.x * 0.3)) * 0.5 + 0.5;
-          float foam = foamBand * smoothstep(0.45, 0.85, foamWave);
-          waterCol = mix(waterCol, vec3(0.95, 0.99, 1.0), foam * 0.65);
+          if (vWorldPos.z > 1.5) {
+            float foamBand = smoothstep(3.0, 7.2, vWorldPos.z);
+            float foamWave = sin(vWorldPos.z * 2.8 - uTime * 3.2 + sin(vWorldPos.x * 0.3)) * 0.5 + 0.5;
+            float foam = foamBand * smoothstep(0.45, 0.85, foamWave);
+            waterCol = mix(waterCol, vec3(0.95, 0.99, 1.0), foam * 0.65);
+          }
 
-          float alpha = mix(0.74, 0.94, depthT);
+          float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
+          waterCol = mix(waterCol, uFogCol, clamp(fogFactor, 0.0, 1.0));
+
+          float lodFade = smoothstep(128.0, 102.0, abs(vWorldPos.x)) * smoothstep(-115.0, -90.0, vWorldPos.z);
+          float alpha = mix(0.74, 0.96, depthT) * lodFade;
           gl_FragColor = vec4(waterCol, alpha);
+        }
+      `
+    });
+  }
+
+  function createFarWaterMaterial() {
+    return new THREE.ShaderMaterial({
+      uniforms: {
+        uDeepCol: { value: new THREE.Color(0.02, 0.24, 0.56) },
+        uSkyCol: { value: new THREE.Color(0.55, 0.84, 0.99) },
+        uFogCol: { value: new THREE.Color(0x93c5fd) },
+        uFogDensity: { value: 0.0052 }
+      },
+      vertexShader: `
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uDeepCol;
+        uniform vec3 uSkyCol;
+        uniform vec3 uFogCol;
+        uniform float uFogDensity;
+        varying vec3 vWorldPos;
+        void main() {
+          vec3 toCam = cameraPosition - vWorldPos;
+          float dist = length(toCam);
+          vec3 V = toCam / max(dist, 0.001);
+          float fresnel = pow(1.0 - max(V.y, 0.0), 3.0);
+          vec3 col = mix(uDeepCol, uSkyCol, clamp(fresnel * 0.58, 0.0, 0.68));
+          float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
+          col = mix(col, uFogCol, clamp(fogFactor, 0.0, 1.0));
+          gl_FragColor = vec4(col, 1.0);
         }
       `
     });
@@ -674,7 +726,7 @@
 
   function createBeachWorld(scene) {
     scene.background = new THREE.Color(0x7dd3fc);
-    scene.fog = new THREE.FogExp2(0x93c5fd, 0.0046);
+    scene.fog = new THREE.FogExp2(0x93c5fd, 0.0048);
 
     const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0xfde68a, 0.92);
     scene.add(hemiLight);
@@ -756,14 +808,17 @@
     terrain.receiveShadow = true;
     scene.add(terrain);
 
-    // Ocean Mesh
-    const oceanGeo = new THREE.PlaneGeometry(240, 140, 84, 56);
+    // 2-Tier Infinite LOD Ocean:
+    // 1) Animated near ocean (54x34 quads for fast Chromebook performance)
+    // 2) Ultra-optimized 2-triangle infinite horizon skirt extending to +-1400
+    const oceanGeo = new THREE.PlaneGeometry(260, 126, 54, 34);
     oceanGeo.rotateX(-Math.PI / 2);
     const oceanPos = oceanGeo.attributes.position;
     for (let i = 0; i < oceanPos.count; i++) {
-      oceanPos.setZ(i, oceanPos.getZ(i) - 62);
+      oceanPos.setZ(i, oceanPos.getZ(i) - 55);
     }
     const peakWaterMat = createPeakWaterMaterial();
+    const farWaterMat = createFarWaterMaterial();
     const fastWaterMat = new THREE.MeshStandardMaterial({
       color: 0x06b6d4,
       emissive: 0x0284c7,
@@ -773,10 +828,17 @@
       opacity: 0.85,
       flatShading: true
     });
+    const farFastMat = new THREE.MeshBasicMaterial({ color: 0x054a91 });
     let waterQuality = 'high';
     const oceanMesh = new THREE.Mesh(oceanGeo, peakWaterMat);
     oceanMesh.receiveShadow = true;
     scene.add(oceanMesh);
+
+    const farOceanGeo = new THREE.PlaneGeometry(2800, 1500, 1, 1);
+    farOceanGeo.rotateX(-Math.PI / 2);
+    const farOceanMesh = new THREE.Mesh(farOceanGeo, farWaterMat);
+    farOceanMesh.position.set(0, -0.14, -745);
+    scene.add(farOceanMesh);
 
     // Pier
     const woodMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.85 });
@@ -965,6 +1027,59 @@
       crab.position.set(cx, getSandHeight(cx, cz) + 0.12, cz);
       scene.add(crab);
       crabs.push({ group: crab, baseX: cx, z: cz, phase: cx });
+    }
+
+    // Interactive Beach Ball (kickable around the sand!)
+    const beachBall = new THREE.Mesh(
+      new THREE.SphereGeometry(0.55, 14, 12),
+      new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.35 })
+    );
+    const ballStripe = new THREE.Mesh(
+      new THREE.TorusGeometry(0.53, 0.08, 6, 16),
+      new THREE.MeshStandardMaterial({ color: 0xfef08a, roughness: 0.35 })
+    );
+    beachBall.add(ballStripe);
+    beachBall.castShadow = true;
+    const ballState = { x: 5.5, y: getSandHeight(5.5, 14) + 0.55, z: 14, vx: 0, vy: 0, vz: 0 };
+    beachBall.position.set(ballState.x, ballState.y, ballState.z);
+    scene.add(beachBall);
+
+    // Collectible Shining Treasure Shells along the shore
+    const shells = [];
+    const shellGeo = new THREE.OctahedronGeometry(0.32, 0);
+    for (let i = 0; i < 3; i++) {
+      const sx = -20 + i * 20;
+      const sz = 9.5 + (i % 2) * 3.5;
+      const sy = getSandHeight(sx, sz) + 0.35;
+      const mat = new THREE.MeshStandardMaterial({
+        color: 0xfde047,
+        emissive: 0xf59e0b,
+        emissiveIntensity: 0.55,
+        roughness: 0.25,
+        metalness: 0.4
+      });
+      const mesh = new THREE.Mesh(shellGeo, mat);
+      mesh.position.set(sx, sy, sz);
+      scene.add(mesh);
+      shells.push({ mesh, x: sx, z: sz, active: true, respawnTimer: 0 });
+    }
+
+    // Leaping Ocean Fish out in the waves
+    const jumpers = [];
+    for (let i = 0; i < 3; i++) {
+      const jf = createFishMesh();
+      jf.setColors(i === 0 ? '#38bdf8' : i === 1 ? '#facc15' : '#fb7185', '#ffffff');
+      jf.group.scale.setScalar(0.95);
+      jf.group.visible = false;
+      scene.add(jf.group);
+      jumpers.push({
+        group: jf.group,
+        active: false,
+        t: 0,
+        dur: 1.35,
+        cooldown: 2 + i * 2.5,
+        sx: 0, sz: -14, ex: 4, ez: -14
+      });
     }
 
     // Fortnite-style Boosted Fishing Spots
@@ -1158,7 +1273,12 @@
       peakWaterMat.uniforms.uDeepCol.value.setRGB(p.deep[0], p.deep[1], p.deep[2]);
       peakWaterMat.uniforms.uSkyCol.value.setRGB(p.waterSky[0], p.waterSky[1], p.waterSky[2]);
       peakWaterMat.uniforms.uSunCol.value.setHex(p.sunCol);
+      peakWaterMat.uniforms.uFogCol.value.setHex(p.fog);
+      farWaterMat.uniforms.uDeepCol.value.setRGB(p.deep[0], p.deep[1], p.deep[2]);
+      farWaterMat.uniforms.uSkyCol.value.setRGB(p.waterSky[0], p.waterSky[1], p.waterSky[2]);
+      farWaterMat.uniforms.uFogCol.value.setHex(p.fog);
       fastWaterMat.color.setRGB(p.shallow[0], p.shallow[1], p.shallow[2]);
+      farFastMat.color.setRGB(p.deep[0], p.deep[1], p.deep[2]);
     }
 
     function resolveCollisions(x, y, z) {
@@ -1224,6 +1344,19 @@
       setWaterQuality(mode) {
         waterQuality = mode;
         oceanMesh.material = mode === 'fast' ? fastWaterMat : peakWaterMat;
+        farOceanMesh.material = mode === 'fast' ? farFastMat : farWaterMat;
+      },
+      collectShellAt(x, z) {
+        for (const sh of shells) {
+          if (!sh.active) continue;
+          if (Math.hypot(x - sh.x, z - sh.z) <= 1.45) {
+            sh.active = false;
+            sh.mesh.visible = false;
+            sh.respawnTimer = 14 + Math.random() * 10;
+            return Math.round(15 + Math.random() * 40);
+          }
+        }
+        return 0;
       },
       getBoostAt(x, z) {
         for (let i = 0; i < boostSpots.length; i++) {
@@ -1288,6 +1421,84 @@
         for (const cr of crabs) {
           const cx = cr.baseX + Math.sin(time * 0.8 + cr.phase) * 2.2;
           cr.group.position.set(cx, getSandHeight(cx, cr.z) + 0.12, cr.z);
+        }
+
+        // Interactive Beach Ball physics
+        if (playerPos) {
+          const bdx = ballState.x - playerPos.x;
+          const bdz = ballState.z - playerPos.z;
+          const bDist = Math.hypot(bdx, bdz);
+          if (bDist < 1.15 && Math.abs(playerPos.y - ballState.y) < 1.4 && bDist > 0.001) {
+            ballState.vx = (bdx / bDist) * 11.5;
+            ballState.vz = (bdz / bDist) * 11.5;
+            ballState.vy = 4.6;
+          }
+        }
+        ballState.vy -= 18 * dt;
+        ballState.x += ballState.vx * dt;
+        ballState.y += ballState.vy * dt;
+        ballState.z += ballState.vz * dt;
+        ballState.vx *= Math.pow(0.28, dt);
+        ballState.vz *= Math.pow(0.28, dt);
+        if (ballState.x < -34 || ballState.x > 34) { ballState.vx *= -0.75; ballState.x = Math.max(-34, Math.min(34, ballState.x)); }
+        if (ballState.z < 7.8) { ballState.vz = Math.abs(ballState.vz) + 2.5; ballState.z = 7.8; }
+        if (ballState.z > 28) { ballState.vz *= -0.75; ballState.z = 28; }
+        const ballGround = getSandHeight(ballState.x, ballState.z) + 0.55;
+        if (ballState.y <= ballGround) {
+          ballState.y = ballGround;
+          if (ballState.vy < -1.8) ballState.vy = -ballState.vy * 0.55;
+          else ballState.vy = 0;
+        }
+        beachBall.position.set(ballState.x, ballState.y, ballState.z);
+        beachBall.rotation.x += ballState.vz * dt * 1.4;
+        beachBall.rotation.z -= ballState.vx * dt * 1.4;
+
+        // Collectible Treasure Shells
+        for (const sh of shells) {
+          if (sh.active) {
+            sh.mesh.rotation.y = time * 2.2;
+            sh.mesh.position.y = getSandHeight(sh.x, sh.z) + 0.36 + Math.sin(time * 3.5 + sh.x) * 0.1;
+          } else {
+            sh.respawnTimer -= dt;
+            if (sh.respawnTimer <= 0) {
+              sh.x = (Math.random() * 54) - 27;
+              sh.z = 8.8 + Math.random() * 14;
+              sh.mesh.position.set(sh.x, getSandHeight(sh.x, sh.z) + 0.36, sh.z);
+              sh.active = true;
+              sh.mesh.visible = true;
+            }
+          }
+        }
+
+        // Leaping Ocean Fish
+        for (const jf of jumpers) {
+          if (!jf.active) {
+            jf.cooldown -= dt;
+            if (jf.cooldown <= 0) {
+              jf.active = true;
+              jf.t = 0;
+              jf.sx = (Math.random() * 52) - 26;
+              jf.sz = -10 - Math.random() * 28;
+              jf.ex = jf.sx + (Math.random() * 10 - 5);
+              jf.ez = jf.sz + (Math.random() * 6 - 3);
+              jf.group.visible = true;
+            }
+          } else {
+            jf.t += dt / jf.dur;
+            if (jf.t >= 1) {
+              jf.active = false;
+              jf.group.visible = false;
+              jf.cooldown = 3.5 + Math.random() * 5.0;
+            } else {
+              const p = jf.t;
+              const jx = jf.sx + (jf.ex - jf.sx) * p;
+              const jz = jf.sz + (jf.ez - jf.sz) * p;
+              const jy = -0.2 + Math.sin(p * Math.PI) * 3.2;
+              jf.group.position.set(jx, jy, jz);
+              jf.group.rotation.y = Math.atan2(jf.ex - jf.sx, jf.ez - jf.sz);
+              jf.group.rotation.x = -(0.5 - p) * 1.6;
+            }
+          }
         }
 
         for (let i = 0; i < boostSpots.length; i++) {

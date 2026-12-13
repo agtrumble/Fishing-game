@@ -24,6 +24,10 @@
         <span style="color:var(--muted);">Bucket: <strong id="hud-bucket" style="color:#fff;">0</strong> fish</span>
         <span id="hud-zone" class="zone-pill">Beach</span>
       </div>
+      <div class="hud-badges">
+        <span id="hud-streak" class="streak-pill">🔥 0x Streak</span>
+        <span id="hud-frenzy" class="frenzy-pill">🌊 FRENZY 1.5x LUCK!</span>
+      </div>
       <div class="conn-status">
         <span id="conn-dot" class="dot offline"></span>
         <span id="conn-text">Connecting...</span>
@@ -303,68 +307,98 @@
         <button class="close-btn" data-close="modal-owner">✕</button>
       </div>
       <div class="modal-body">
-        <div class="owner-section">
-          <strong>Self Powers &amp; Exclusive Gear</strong>
-          <div class="owner-row">
-            <button id="own-fly-btn" class="btn-action blue">🕊️ Fly: OFF</button>
-            <button id="own-tag-btn" class="btn-action">👑 Tag &amp; Crown: ON</button>
-            <button id="own-rod-btn" class="btn-action">🔱 Equip Owner Rod</button>
-            <button id="own-stepdown-btn" class="btn-action muted" style="background:#ef4444;color:#fff;">🚪 Take Off Owner</button>
+        <div class="owner-tabs">
+          <button class="tab-btn active" data-owner-tab="self">👑 Self &amp; Style</button>
+          <button class="tab-btn" data-owner-tab="players">👥 Players &amp; $</button>
+          <button class="tab-btn" data-owner-tab="broadcast">📢 Broadcast</button>
+          <button class="tab-btn" data-owner-tab="bans">🚫 Appeals <span id="own-bans-badge" class="owner-badge" style="display:none;">0</span></button>
+        </div>
+
+        <!-- TAB 1: SELF & STYLE -->
+        <div class="owner-tab-pane active" data-owner-pane="self">
+          <div class="owner-section">
+            <span class="owner-section-title">Powers &amp; Exclusive Gear</span>
+            <div class="owner-grid-2">
+              <button id="own-fly-btn" class="btn-action blue">🕊️ Fly: OFF</button>
+              <button id="own-tag-btn" class="btn-action">👑 Tag &amp; Crown: ON</button>
+              <button id="own-rod-btn" class="btn-action green">🔱 Equip Owner Rod</button>
+              <button id="own-stepdown-btn" class="btn-action red">🚪 Take Off Owner</button>
+            </div>
           </div>
-          <div class="owner-row" style="margin-top:10px;">
-            <span style="font-size:12px;color:#cbd5e1;">Custom Colors:</span>
-            <label style="font-size:12px;">Shirt <input id="own-col-shirt" type="color" value="#7c3aed" /></label>
-            <label style="font-size:12px;">Hat <input id="own-col-hat" type="color" value="#fbbf24" /></label>
-            <label style="font-size:12px;">Pants <input id="own-col-pants" type="color" value="#0f172a" /></label>
-            <button id="own-apply-colors" class="btn-action green">Apply Colors</button>
-          </div>
-          <div class="owner-row" style="margin-top:8px;">
-            <span style="font-size:12px;color:#cbd5e1;">Special Texture:</span>
-            <select id="own-tex-select" class="select-input"></select>
-            <button id="own-apply-tex" class="btn-action blue">Apply Texture</button>
+
+          <div class="owner-section">
+            <span class="owner-section-title">Custom Colors &amp; Special Textures</span>
+            <div class="owner-row">
+              <label style="font-size:12.5px;color:#cbd5e1;">Shirt <input id="own-col-shirt" type="color" value="#7c3aed" /></label>
+              <label style="font-size:12.5px;color:#cbd5e1;">Hat <input id="own-col-hat" type="color" value="#fbbf24" /></label>
+              <label style="font-size:12.5px;color:#cbd5e1;">Pants <input id="own-col-pants" type="color" value="#0f172a" /></label>
+              <button id="own-apply-colors" class="btn-action green" style="margin-left:auto;">Apply Colors</button>
+            </div>
+            <div class="owner-row" style="margin-top:10px;">
+              <span style="font-size:12.5px;color:#cbd5e1;">Texture:</span>
+              <select id="own-tex-select" class="select-input" style="flex:1;"></select>
+              <button id="own-apply-tex" class="btn-action blue">Apply Texture</button>
+            </div>
           </div>
         </div>
 
-        <div class="owner-section">
-          <strong>Target Player Actions</strong>
-          <div class="owner-row">
-            <label style="font-size:12.5px;">Target:</label>
-            <select id="own-target" class="select-input"></select>
-            <button id="own-kick" class="btn-action" style="background:#f97316;color:#fff;">Kick</button>
-            <button id="own-ban" class="btn-action" style="background:#dc2626;color:#fff;">Ban</button>
+        <!-- TAB 2: PLAYERS & ECONOMY -->
+        <div class="owner-tab-pane" data-owner-pane="players">
+          <div class="owner-section">
+            <span class="owner-section-title">Target Player &amp; Moderation</span>
+            <div class="owner-row">
+              <label style="font-size:12.5px;color:#cbd5e1;">Target:</label>
+              <select id="own-target" class="select-input" style="flex:1;"></select>
+              <button id="own-kick" class="btn-action orange">Kick</button>
+              <button id="own-ban" class="btn-action red">Ban</button>
+            </div>
           </div>
-          <div class="owner-row">
-            <input id="own-money-amt" class="text-input" style="width:140px;" type="number" min="1" value="500" />
-            <button id="own-give-money" class="btn-action green">Give Money ($)</button>
-          </div>
-          <div class="owner-row">
-            <select id="own-fish-id" class="select-input"></select>
-            <input id="own-fish-kg" class="text-input" style="width:100px;" type="number" step="0.1" min="0.1" value="50" />
-            <button id="own-give-fish" class="btn-action blue">Give Fish (kg)</button>
-          </div>
-          <div class="owner-row">
-            <select id="own-rod-id" class="select-input"></select>
-            <button id="own-give-rod" class="btn-action">Give Rod</button>
-          </div>
-          <div class="owner-row">
-            <label style="font-size:12px;color:#cbd5e1;">Luck Multiplier:</label>
-            <input id="own-luck-val" class="text-input" style="width:95px;" type="number" step="0.5" min="0.25" max="20" value="5" />
-            <button id="own-give-luck" class="btn-action green">Set Luck</button>
-            <button id="own-reset-luck" class="btn-action muted">Reset Luck (1x)</button>
+
+          <div class="owner-section">
+            <span class="owner-section-title">Money, Gear &amp; Luck Controls</span>
+            <div class="owner-row">
+              <input id="own-money-amt" class="text-input" style="width:140px;" type="number" min="1" value="500" />
+              <button id="own-give-money" class="btn-action green">➕ Give ($)</button>
+              <button id="own-take-money" class="btn-action red">➖ Take ($)</button>
+            </div>
+            <div class="owner-row">
+              <select id="own-fish-id" class="select-input" style="flex:1;"></select>
+              <input id="own-fish-kg" class="text-input" style="width:95px;" type="number" step="0.1" min="0.1" value="50" />
+              <button id="own-give-fish" class="btn-action blue">Give Fish (kg)</button>
+            </div>
+            <div class="owner-row">
+              <select id="own-rod-id" class="select-input" style="flex:1;"></select>
+              <button id="own-give-rod" class="btn-action">Give Rod</button>
+            </div>
+            <div class="owner-row">
+              <label style="font-size:12.5px;color:#cbd5e1;">Luck:</label>
+              <input id="own-luck-val" class="text-input" style="width:95px;" type="number" step="0.5" min="0.25" max="20" value="5" />
+              <button id="own-give-luck" class="btn-action green">Set Luck</button>
+              <button id="own-reset-luck" class="btn-action muted">Reset (1x)</button>
+            </div>
           </div>
         </div>
 
-        <div class="owner-section">
-          <strong>Display Message Across Screen</strong>
-          <div class="owner-row">
-            <input id="own-screen-text" class="text-input" style="flex:1;" type="text" maxlength="140" placeholder="Announcement message..." />
-            <button id="own-send-screen" class="btn-action green">Send to Screen</button>
+        <!-- TAB 3: BROADCAST -->
+        <div class="owner-tab-pane" data-owner-pane="broadcast">
+          <div class="owner-section">
+            <span class="owner-section-title">Screen-Wide Announcement</span>
+            <p style="font-size:12px;color:#94a3b8;margin:0 0 8px 0;">
+              Uses the target selected in the Players tab (defaults to Everyone).
+            </p>
+            <div class="owner-row">
+              <input id="own-screen-text" class="text-input" style="flex:1;" type="text" maxlength="140" placeholder="Announcement message..." />
+              <button id="own-send-screen" class="btn-action green">Send to Screen</button>
+            </div>
           </div>
         </div>
 
-        <div class="owner-section">
-          <strong>Banned Players &amp; Unban Requests</strong>
-          <div id="own-bans-list" class="owner-row" style="font-size:12.5px;color:#cbd5e1;">None</div>
+        <!-- TAB 4: BANS & APPEALS -->
+        <div class="owner-tab-pane" data-owner-pane="bans">
+          <div class="owner-section">
+            <span class="owner-section-title">Banned Players &amp; Unban Requests</span>
+            <div id="own-bans-list" class="owner-row" style="font-size:12.5px;color:#cbd5e1;">None</div>
+          </div>
         </div>
       </div>
     </div>

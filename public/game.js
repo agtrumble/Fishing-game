@@ -384,7 +384,7 @@
   const canvas = document.getElementById('game-canvas');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: !isChromebook, powerPreference: 'high-performance' });
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 300);
+  const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 800);
   const world = createBeachWorld(scene);
 
   function applyTimeOfDay(tod) {
@@ -584,6 +584,50 @@
     progress: 0.32,
     holdingInput: false
   };
+
+  let catchStreak = 0;
+  let frenzyActive = false;
+  let frenzyTimer = 45;
+
+  function updateSpiceHud() {
+    const streakEl = document.getElementById('hud-streak');
+    if (streakEl) {
+      if (catchStreak >= 2) {
+        streakEl.style.display = 'inline-block';
+        streakEl.textContent = `🔥 ${catchStreak}x Streak`;
+      } else {
+        streakEl.style.display = 'none';
+      }
+    }
+    const frenzyEl = document.getElementById('hud-frenzy');
+    if (frenzyEl) {
+      if (frenzyActive) {
+        frenzyEl.style.display = 'inline-block';
+        frenzyEl.textContent = `🌊 FRENZY ${Math.ceil(frenzyTimer)}s (1.5x Luck!)`;
+      } else {
+        frenzyEl.style.display = 'none';
+      }
+    }
+  }
+
+  function updateFrenzy(dt) {
+    if (!started || isBanned) return;
+    frenzyTimer -= dt;
+    if (frenzyActive) {
+      if (frenzyTimer <= 0) {
+        frenzyActive = false;
+        frenzyTimer = 55;
+        showCenterToast('🌊 Feeding Frenzy calmed down. Keep casting!', 'Common', false);
+      }
+      updateSpiceHud();
+    } else if (frenzyTimer <= 0) {
+      frenzyActive = true;
+      frenzyTimer = 25;
+      SFX.catchGood();
+      showCenterToast('🌊 OCEAN FEEDING FRENZY! Faster bites & 1.5x Luck for 25s!', 'Epic', true);
+      updateSpiceHud();
+    }
+  }
 
   // =============================================
   // MULTIPLAYER WEBSOCKET CLIENT
@@ -930,6 +974,13 @@
           refreshHud();
           sendNet({ type: 'sync_money', money: profile.money });
           showCenterToast(`Received $${msg.amount.toLocaleString()}!`, 'Legendary', true);
+        } else if (msg.kind === 'take_money') {
+          const taken = Math.min(profile.money, Math.max(0, Number(msg.amount) || 0));
+          profile.money = Math.max(0, profile.money - taken);
+          saveProfile(true);
+          refreshHud();
+          sendNet({ type: 'sync_money', money: profile.money });
+          showCenterToast(`💸 $${taken.toLocaleString()} was removed from your balance.`, 'Common', false);
         } else if (msg.kind === 'fish') {
           const fish = getFishById(msg.fishId);
           const value = calculateFishValue(fish, msg.kg);
@@ -1369,10 +1420,16 @@
     let quality = 'bad';
     let scatterMin = 5.2;
     let scatterMax = 8.4;
-    if (p >= 0.39 && p <= 0.61) {
+    if (p >= 0.46 && p <= 0.54) {
+      quality = 'perfect';
+      scatterMin = 0.05;
+      scatterMax = 0.35;
+      SFX.castGood();
+      showCenterToast('⚡ PERFECT CAST! Pinpoint + 1.45x Luck!', 'Mythic', true);
+    } else if (p >= 0.39 && p <= 0.61) {
       quality = 'good';
-      scatterMin = 0.1;
-      scatterMax = 0.65;
+      scatterMin = 0.15;
+      scatterMax = 0.7;
       SFX.castGood();
       showCenterToast('🎯 GOOD CAST! Pinpoint accuracy!', 'Uncommon', false);
     } else if (p >= 0.20 && p <= 0.80) {
@@ -1434,8 +1491,10 @@
     const boost = world.getBoostAt(fishing.bobberPos.x, fishing.bobberPos.z);
     fishing.activeSpotIndex = boost ? boost.spotIndex : null;
 
-    const castLuck = fishing.castQuality === 'good' ? 1.2 : 1.0;
-    const totalLuck = (boost ? boost.luckMult : 1.0) * castLuck * (profile.luckBonus || 1.0);
+    const castLuck = fishing.castQuality === 'perfect' ? 1.45 : fishing.castQuality === 'good' ? 1.2 : 1.0;
+    const streakLuck = 1 + Math.min(0.6, catchStreak * 0.08);
+    const frenzyLuck = frenzyActive ? 1.5 : 1.0;
+    const totalLuck = (boost ? boost.luckMult : 1.0) * castLuck * streakLuck * frenzyLuck * (profile.luckBonus || 1.0);
     const roll = rollCatch(rod.id, zone, totalLuck);
 
     fishing.hookedRoll = roll;
@@ -1485,7 +1544,8 @@
         fishing.phase = 'waiting';
         const rod = getRodById(profile.equippedRodId);
         const boost = world.getBoostAt(fishing.bobberPos.x, fishing.bobberPos.z);
-        const speedMult = (rod.lureSpeed || 1) * (boost ? boost.speedMult : 1) * (fishing.castQuality === 'good' ? 1.2 : 1);
+        const castSpeed = fishing.castQuality === 'perfect' ? 1.35 : fishing.castQuality === 'good' ? 1.2 : 1.0;
+        const speedMult = (rod.lureSpeed || 1) * (boost ? boost.speedMult : 1) * castSpeed * (frenzyActive ? 1.5 : 1.0);
         fishing.waitTimer = (1.6 + Math.random() * 2.5) / speedMult;
         SFX.splash();
         updateWaitActionButtons();
@@ -1522,7 +1582,7 @@
       bobberGroup.position.copy(fishing.bobberPos);
 
       const boost = world.getBoostAt(fishing.bobberPos.x, fishing.bobberPos.z);
-      fishing.waitTimer -= dt * (boost ? 1.35 : 1.0);
+      fishing.waitTimer -= dt * (boost ? 1.35 : 1.0) * (frenzyActive ? 1.5 : 1.0);
       if (fishing.waitTimer <= 0) {
         fishing.phase = 'bite';
         fishing.biteTimer = 2.7;
@@ -1538,6 +1598,8 @@
 
       fishing.biteTimer -= dt;
       if (fishing.biteTimer <= 0) {
+        catchStreak = 0;
+        updateSpiceHud();
         showCenterToast('Too slow! The fish got away.', 'Common', false);
         SFX.fail();
         cancelFishing();
@@ -1618,6 +1680,8 @@
     if (fishing.progress >= 1) {
       completeCatch(roll);
     } else if (fishing.progress <= 0) {
+      catchStreak = 0;
+      updateSpiceHud();
       SFX.fail();
       showCenterToast(
         roll.overweight
@@ -1638,7 +1702,11 @@
       world.consumeBoostSpot(fishing.activeSpotIndex);
     }
 
-    profile.bucket.push({ uid, fishId: fish.id, kg, value, locked: false });
+    catchStreak++;
+    const streakBonus = catchStreak >= 2 ? Math.round(value * Math.min(0.8, (catchStreak - 1) * 0.1)) : 0;
+    const finalValue = value + streakBonus;
+
+    profile.bucket.push({ uid, fishId: fish.id, kg, value: finalValue, locked: false });
 
     const prev = profile.indexStats[fish.id] || { count: 0, bestKg: 0 };
     const isNewSpecies = prev.count === 0;
@@ -1670,8 +1738,9 @@
     const tags = [];
     if (isNewSpecies) tags.push('✨ NEW INDEX!');
     if (isNewBest) tags.push('⚖️ PERSONAL BEST!');
+    if (streakBonus > 0) tags.push(`🔥 ${catchStreak}x STREAK (+$${streakBonus})!`);
     showCenterToast(
-      `Caught ${fish.name} — ${kg.toFixed(1)} kg ($${value})! ${tags.join(' ')}`,
+      `Caught ${fish.name} — ${kg.toFixed(1)} kg ($${finalValue})! ${tags.join(' ')}`,
       fish.rarity,
       isGoodFish
     );
@@ -1762,6 +1831,7 @@
     document.getElementById('hud-bucket').textContent = profile.bucket.length;
     document.getElementById('shop-cash').textContent = `$${profile.money.toLocaleString()}`;
     document.getElementById('outfit-cash').textContent = `$${profile.money.toLocaleString()}`;
+    updateSpiceHud();
   }
 
   function renderLeaderboard() {
@@ -2200,6 +2270,14 @@
 
   function renderBansList() {
     const el = document.getElementById('own-bans-list');
+    const badge = document.getElementById('own-bans-badge');
+    const pendingCount = Array.isArray(serverBans)
+      ? serverBans.filter((b) => b.appealStatus === 'pending').length
+      : 0;
+    if (badge) {
+      badge.textContent = String(pendingCount);
+      badge.style.display = pendingCount > 0 ? 'inline-block' : 'none';
+    }
     if (!el) return;
     el.innerHTML = '';
     if (!serverBans || serverBans.length === 0) {
@@ -2484,7 +2562,19 @@
     document.getElementById('modal-start').classList.add('open');
   };
 
-  // Owner Panel bindings
+  // Owner Panel tabs & bindings
+  document.querySelectorAll('.tab-btn[data-owner-tab]').forEach((btn) => {
+    btn.onclick = () => {
+      const targetTab = btn.dataset.ownerTab;
+      document.querySelectorAll('.tab-btn[data-owner-tab]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.ownerTab === targetTab);
+      });
+      document.querySelectorAll('.owner-tab-pane').forEach((pane) => {
+        pane.classList.toggle('active', pane.dataset.ownerPane === targetTab);
+      });
+    };
+  });
+
   document.getElementById('own-fly-btn').onclick = () => {
     if (!isOwner) return;
     ownerFlying = !ownerFlying;
@@ -2553,6 +2643,16 @@
       sendNet({ type: 'owner_action', action: 'give_money', targetId, amount: amt });
     } else {
       handleServerMessage({ type: 'owner_grant', kind: 'money', amount: amt });
+    }
+  };
+  document.getElementById('own-take-money').onclick = () => {
+    if (!isOwner) return;
+    const targetId = document.getElementById('own-target').value;
+    const amt = Math.max(1, Math.round(Number(document.getElementById('own-money-amt').value) || 500));
+    if (isOnline) {
+      sendNet({ type: 'owner_action', action: 'take_money', targetId, amount: amt });
+    } else {
+      handleServerMessage({ type: 'owner_grant', kind: 'take_money', amount: amt });
     }
   };
   document.getElementById('own-give-fish').onclick = () => {
@@ -2819,6 +2919,19 @@
     localAvatar.root.rotation.y = playerState.rotY;
     animateAvatar(localAvatar, playerState.animState, playerState.walkPhase, dt, playerState.castSwingTimer);
 
+    if (started && !isBanned) {
+      const shellCash = world.collectShellAt(playerState.x, playerState.z);
+      if (shellCash > 0) {
+        profile.money += shellCash;
+        SFX.cash();
+        saveProfile(true);
+        refreshHud();
+        if (isOnline) sendNet({ type: 'sync_money', money: profile.money });
+        else updateLocalLeaderboards();
+        showCenterToast(`🐚 Found Treasure Shell! +$${shellCash}!`, 'Rare', true);
+      }
+    }
+
     const zoneLabel = ownerFlying
       ? 'Sky (Flying)'
       : isOnPier(playerState.x, playerState.z)
@@ -2906,6 +3019,7 @@
     const elapsed = now / 1000;
 
     world.update(elapsed, dt, playerState);
+    updateFrenzy(dt);
     updateLocalPlayer(dt);
     updateWaterAim();
     updateFishing(dt, elapsed);
